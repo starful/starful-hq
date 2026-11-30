@@ -225,6 +225,39 @@ def screen_worktree(repo, since: float = 0.0) -> list[tuple[str, str]]:
     return out
 
 
+def revert_since(repo, since: float) -> list[str]:
+    """A failed job: put back every page/file it changed (written at or after `since`).
+    Modified → git checkout · new → quarantine. The owner's own uncommitted files are never touched."""
+    import shutil
+    import subprocess
+    from app import snapshot
+
+    def git(*a):
+        return subprocess.run(["git", "-c", "core.quotepath=false", "-C", str(repo), *a], capture_output=True, text=True, timeout=60)
+
+    owner = set(snapshot.owner_wip())
+    out: list[str] = []
+    for ln in git("status", "--porcelain", "--untracked-files=all").stdout.splitlines():
+        code, path = ln[:2].strip(), ln[3:].strip().strip('"')
+        if path in owner or snapshot.is_generated(path):
+            continue
+        full = Path(repo) / path
+        try:
+            if full.stat().st_mtime < since:
+                continue
+        except OSError:
+            continue
+        if code == "M":
+            git("checkout", "HEAD", "--", path)
+            out.append(path)
+        elif code in ("??", "A"):
+            q = sites.ROOT / "data" / "quarantine" / sites.current_id() / path
+            q.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(full), str(q))
+            out.append(path)
+    return out
+
+
 EDIT_TASKS = ("search", "polish")   # jobs that rewrite existing pages (titles too)
 
 

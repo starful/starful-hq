@@ -64,79 +64,76 @@ def is_claude_limit_error(err: Any) -> bool:
 
 
 def halt_claude_limit(reason: str = "") -> str:
-    """Stop autoship on every floor + pause every site queue until a person turns them back on."""
-    from app import sites
-    from app.work import autoship, workqueue
-
+    """Claude limit: stop the whole line (every site) until the limit clears (2026-11-30: one stop, no
+    per-site / per-floor switches). resume_after_halt() turns it back on by itself."""
     blocked, why = claude_blocked()
     msg = reason or why or "Claude 사용 한도"
     first = claude_halt_info() is None
-    # what was on before, so resume_after_halt() can put exactly that back (2026-11-23)
-    was_on = [oid for oid, on in autoship.office_states().items() if on] if first else \
-        list((claude_halt_info() or {}).get("autoship_was_on") or [])
-    queues_on = [s.id for s in sites.enabled()
-                 if not (workqueue.prefs(s.id)["queue_paused"] or workqueue._state(s.id).get("paused"))] if first else \
-        list((claude_halt_info() or {}).get("queues_were_on") or [])
     with _HALT_LOCK:
         DATA.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "at": datetime.now().strftime("%Y-%m-%d %H:%M"),
-            "reason": msg[:240],
-            "autoship_off": True,
-            "queues_paused": True,
-            "autoship_was_on": was_on,
-            "queues_were_on": queues_on,
-        }
-        _HALT_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        _HALT_PATH.write_text(json.dumps({"at": datetime.now().strftime("%Y-%m-%d %H:%M"), "reason": msg[:240]},
+                                         ensure_ascii=False, indent=2), encoding="utf-8")
     if first:
         try:
             from app import office
-            office.append_event(who="HQ", dept="한도", text=f"Claude 한도 · 자동 진행·실행 큐를 멈췄어요 ({msg[:80]}) · 풀리면 다시 켜요",
+            office.append_event(who="HQ", dept="한도", text=f"Claude 한도 · 전체 줄을 멈췄어요 ({msg[:80]}) · 풀리면 다시 켜요",
                                 state="wait", site="")
         except Exception as exc:  # noqa: BLE001
             print(f"halt event: {exc}")
-    for oid in sites.OFFICES:
-        try:
-            autoship.set_enabled(False, office_id=oid)
-        except Exception as exc:  # noqa: BLE001
-            print(f"halt autoship {oid}: {exc}")
-    for s in sites.enabled():
-        try:
-            with sites.use(s.id):
-                workqueue.set_paused(True)
-        except Exception as exc:  # noqa: BLE001
-            print(f"halt queue {s.id}: {exc}")
     with _LOCK:
         _CACHE["at"] = 0.0
-    return f"Claude 한도로 자동 진행·실행 큐를 멈췄어요 · {msg}"
+    return f"Claude 한도로 전체 줄을 멈췄어요 · {msg}"
 
 
 def resume_after_halt() -> bool:
-    """When the Claude limit is gone, turn back on exactly what the halt turned off. Returns True if resumed."""
-    info = claude_halt_info()
-    if not info or claude_blocked()[0]:
+    """When the Claude limit is gone, take the halt away. Returns True if it did."""
+    if not claude_halt_info() or claude_blocked()[0]:
         return False
-    from app import sites
-    from app.work import autoship, workqueue
-    for oid in info.get("autoship_was_on") or []:
-        try:
-            autoship.set_enabled(True, office_id=oid)
-        except Exception as exc:  # noqa: BLE001
-            print(f"resume autoship {oid}: {exc}")
-    for sid in info.get("queues_were_on") or []:
-        if sid in sites.SITES:
-            try:
-                with sites.use(sid):
-                    workqueue.set_paused(False)
-            except Exception as exc:  # noqa: BLE001
-                print(f"resume queue {sid}: {exc}")
     clear_claude_halt()
     try:
         from app import office
-        office.append_event(who="HQ", dept="한도", text="Claude 한도가 풀려서 자동 진행·실행 큐를 다시 켰어요", site="")
+        office.append_event(who="HQ", dept="한도", text="Claude 한도가 풀려서 전체 줄을 다시 돌려요", site="")
     except Exception as exc:  # noqa: BLE001
         print(f"resume event: {exc}")
     return True
+
+
+_STOP_PATH = DATA / "hq_stop.json"
+
+
+def manual_stop_info() -> dict[str, Any] | None:
+    """「전체 멈춤」 pressed by a person (the only switch HQ has)."""
+    try:
+        data = json.loads(_STOP_PATH.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) and data.get("on") else None
+    except (OSError, json.JSONDecodeError, TypeError):
+        return None
+
+
+def set_manual_stop(on: bool) -> str:
+    DATA.mkdir(parents=True, exist_ok=True)
+    if on:
+        _STOP_PATH.write_text(json.dumps({"on": True, "at": datetime.now().strftime("%Y-%m-%d %H:%M")}), encoding="utf-8")
+        text = "전체 멈춤 · 새 일을 시작하지 않아요 (진행 중인 일은 끝까지)"
+    else:
+        _STOP_PATH.unlink(missing_ok=True)
+        text = "전체 멈춤을 풀었어요 · 줄이 다시 돌아요"
+    try:
+        from app import office
+        office.append_event(who="HQ", dept="시스템", text=text, state="wait" if on else "done", site="")
+    except Exception as exc:  # noqa: BLE001
+        print(f"stop event: {exc}")
+    return text
+
+
+def line_stopped() -> str:
+    """'' when the line runs; otherwise why it is stopped (전체 멈춤 or the Claude limit)."""
+    if manual_stop_info():
+        return "전체 멈춤 중"
+    info = claude_halt_info()
+    if info:
+        return f"Claude 한도로 멈춤 · {info.get('reason') or ''}"
+    return ""
 
 
 def clear_claude_halt() -> None:

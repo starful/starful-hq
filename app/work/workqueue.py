@@ -85,6 +85,12 @@ def _write_json(path: Path, data: dict[str, Any]) -> None:
     tmp.replace(path)
 
 
+def _stopped() -> str:
+    """The only stop (2026-11-30): 「전체 멈춤」 or the Claude limit. Per-site pause flags are no longer read."""
+    from app import tools as tools_mod
+    return tools_mod.line_stopped()
+
+
 def prefs(site_id: str | None = None) -> dict[str, Any]:
     data = _read_json(_prefs_path(site_id))
     return {
@@ -163,7 +169,7 @@ def summary(site_id: str | None = None) -> dict[str, int | bool]:
             counts[st] += 1
     return {
         **counts,
-        "paused": p["queue_paused"] or _state(site_id).get("paused", False),
+        "paused": bool(_stopped()),
         "search_backlog": p["search_backlog"],
         "pending": counts[STATUS_QUEUED] + counts[STATUS_HELD] + counts[STATUS_RUNNING],
     }
@@ -285,6 +291,43 @@ def _pulse_row(x: dict[str, Any]) -> dict[str, str]:
     }
 
 
+LINE_STEPS = ("일", "PR", "리뷰", "머지", "배포")
+
+
+def line_stage(site_id: str | None = None) -> dict[str, Any]:
+    """Where this site's line is: {'step': index into LINE_STEPS or -1 (idle), 'note': why it waits}."""
+    from app import office
+    from app.office import jobs
+    sid = site_id or sites.current_id()
+    with sites.use(sid):
+        with jobs._LOCK:
+            run = [j for j in jobs.JOBS.values() if j.get("running") and (j.get("site") or sites.DEFAULT_SITE) == sid
+                   and not str(j.get("task") or "").startswith("meeting")]
+        file_job = next((j for j in run if j.get("task") in jobs.FILE_TASKS), None)
+        if file_job:
+            return {"step": 0, "note": str(file_job.get("line") or "")[:80]}
+        flow = office.read_flow()
+        pr = flow.get("pr") or {}
+        if pr and not flow.get("merged"):
+            n = pr.get("number")
+            if flow.get("reviewed") and flow.get("verdict_ok"):
+                return {"step": 3, "note": f"PR #{n} 머지 차례"}
+            return {"step": 2, "note": f"PR #{n} 리뷰" + (" 중" if run else " 차례")}
+        if flow.get("merged") and not flow.get("deployed"):
+            try:
+                from app.work import watchdog
+                rec = watchdog.blocked(sid, "deploy")
+            except Exception:  # noqa: BLE001
+                rec = None
+            if rec:
+                return {"step": 4, "note": f"배포 실패 · 사람 확인 필요 · {str(rec.get('line') or '')[:100]}", "bad": True}
+            return {"step": 4, "note": "배포 " + ("중" if run else "차례")}
+        why = jobs.site_slot(sid)
+        if why.startswith("아직 PR로 안 올린"):
+            return {"step": 1, "note": "PR 만들기 차례"}
+        return {"step": -1, "note": ""}
+
+
 def site_pulse(site_id: str | None = None) -> dict[str, Any]:
     """한눈에 상태 칸: live job · 대기 · 보류 · 멈춤(좀비) · 쉼.
     Does not clear zombies — sweep_zombies (loop/start) does that so「멈춤」이 한 번은 보이게."""
@@ -306,7 +349,20 @@ def site_pulse(site_id: str | None = None) -> dict[str, Any]:
         t for t in (str(x.get("title") or x.get("label") or x.get("task") or "") for x in show[:3]) if t
     )
     rows = [_pulse_row(x) for x in show[:12]]
+    try:
+        line = line_stage(sid)
+    except Exception as exc:  # noqa: BLE001
+        print(f"line_stage {sid}: {exc}")
+        line = {"step": -1, "note": ""}
+    try:
+        from app.work import archive
+        with sites.use(sid):
+            kept = archive.entries(sid, limit=8)
+    except Exception as exc:  # noqa: BLE001
+        print(f"archive {sid}: {exc}")
+        kept = []
     base = {
+        "line": line, "steps": LINE_STEPS, "archive": kept,
         "detail": tip,
         "entries": rows,  # not "items" — Jinja dict.items collides in templates
         "n_running": len(running),
@@ -323,6 +379,9 @@ def site_pulse(site_id: str | None = None) -> dict[str, Any]:
         return {**base, "kind": "queued", "label": f"대기 {len(queued)}", "detail": tip or "큐에 담김"}
     if held:
         return {**base, "kind": "held", "label": f"보류 {len(held)}", "detail": tip or "PR 머지 후"}
+    if line.get("step", -1) >= 0:
+        return {**base, "kind": "bad" if line.get("bad") else "work",
+                "label": f"{LINE_STEPS[line['step']]} 단계", "detail": line.get("note") or ""}
     return {**base, "kind": "idle", "label": "", "detail": "",
             "n_running": 0, "n_queued": 0, "n_held": 0, "n_stuck": 0, "entries": []}
 
@@ -672,7 +731,7 @@ def _finish_when_idle(item_id: str, site_id: str, whos: list[str] | None = None)
 
 def next_item() -> bool:
     """Start at most one queued item for the current site. Returns True if started."""
-    if prefs()["queue_paused"] or _state().get("paused"):
+    if _stopped():
         return False
     from app import tools as tools_mod
     blocked, why = tools_mod.claude_blocked()
@@ -706,8 +765,8 @@ def start_now(item_id: str, site_id: str | None = None) -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001
             print(f"workqueue start_now claude halt: {exc}")
         return {"ok": False, "msg": why or "Claude 한도예요 · 풀린 뒤 다시 시작해 주세요"}
-    if prefs(sid)["queue_paused"] or _state(sid).get("paused"):
-        return {"ok": False, "msg": "실행 큐가 멈춰 있어요 · 다시 켠 뒤 시도해 주세요"}
+    if _stopped():
+        return {"ok": False, "msg": _stopped()}
     with _LOCK:
         state = _state(sid)
         item = next((x for x in state["items"] if str(x.get("id") or "") == str(item_id)), None)
@@ -760,8 +819,8 @@ def drain_now(site_id: str | None = None) -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001
             print(f"workqueue drain_now claude halt: {exc}")
         return {"ok": False, "msg": why or "Claude 한도예요 · 풀린 뒤 다시 시작해 주세요"}
-    if prefs(sid)["queue_paused"] or _state(sid).get("paused"):
-        return {"ok": False, "msg": "실행 큐가 멈춰 있어요"}
+    if _stopped():
+        return {"ok": False, "msg": _stopped()}
     with sites.use(sid):
         if next_item():
             return {"ok": True, "msg": "대기 일을 시작했어요", "started": True}
@@ -796,10 +855,16 @@ def _loop() -> None:
             tools_mod.resume_after_halt()
         except Exception as exc:  # noqa: BLE001
             print(f"workqueue resume: {exc}")
+        from app.office import staffing
+        closed = set(staffing.closed_offices())
         for s in sites.enabled():
             try:
                 with sites.use(s.id):
                     sweep_zombies(s.id)
+                    if s.office in closed or _stopped():
+                        continue
+                    from app.work import autoship
+                    autoship.ship_step(s.id)   # PR → review → merge → deploy (the line's second half)
                     next_item()
             except Exception as exc:  # noqa: BLE001
                 print(f"workqueue loop {s.id}: {exc}")

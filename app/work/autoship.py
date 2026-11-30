@@ -109,29 +109,22 @@ def _write(data: dict[str, Any]) -> None:
 
 
 def enabled(site_id: str | None = None, *, office_id: str | None = None) -> bool:
+    """2026-11-30: no floor switch. The line ships (PR → review → merge → deploy) on every open floor
+    unless 「전체 멈춤」 or the Claude limit stops it."""
+    from app import tools as tools_mod
+    from app.office import staffing
     oid = office_id or _office_id(site_id)
-    blk = (_read().get("offices") or {}).get(oid) or {}
-    return bool(blk.get("on", False))
+    return oid not in staffing.closed_offices() and not tools_mod.line_stopped()
 
 
 def set_enabled(on: bool, site_id: str | None = None, *, office_id: str | None = None) -> str:
-    """Turn autoship on/off for a floor. Returns the office id that was changed."""
-    oid = office_id or _office_id(site_id)
-    with _LOCK:
-        data = _read()
-        data.setdefault("offices", {}).setdefault(oid, {})["on"] = bool(on)
-        _write(data)
-    return oid
+    """Kept for old callers: floors have no switch any more (use 전체 멈춤)."""
+    return office_id or _office_id(site_id)
 
 
 def office_states() -> dict[str, bool]:
-    """office_id → on/off for every known floor."""
-    data = _read()
-    out: dict[str, bool] = {}
-    for oid in sites.OFFICES:
-        blk = (data.get("offices") or {}).get(oid) or {}
-        out[oid] = bool(blk.get("on", False))
-    return out
+    """office_id → does the line ship there (open floor, not stopped)."""
+    return {oid: enabled(office_id=oid) for oid in sites.OFFICES}
 
 
 def mark_checked(site_id: str | None = None) -> str:
@@ -174,6 +167,15 @@ def _deploy_ready() -> tuple[bool, str]:
     return False, f"지금 브랜치가 {branch}예요 · main으로 맞춘 뒤 올려요 (소이에게 머지)"
 
 
+def ship_step(site_id: str) -> str | None:
+    """The line's shipping half for one site, called by the run queue every round."""
+    from app.work import seo_guard
+    if seo_guard.frozen(site_id):
+        return None   # frozen sites take no automatic work
+    with sites.use(site_id):
+        return next_step()
+
+
 def next_step() -> str | None:
     """Autoship retries every loop by itself, so its refused starts are not parked in the run queue."""
     from app.office import jobs
@@ -211,9 +213,17 @@ def _next_step() -> str | None:
         if any(j.get("running") and (j.get("site") or sites.DEFAULT_SITE) == sites.current_id()
                and j.get("task") in jobs.FILE_TASKS for j in jobs.JOBS.values()):
             return None
+    from app.work import archive, watchdog
     if open_pr:
         if flow.get("merge_conflict"):
-            return None  # conflict: stop retrying until a person fixes / clears
+            archive.reject_pr("머지 충돌 · main과 겹쳐서 머지하지 못했어요")
+            return None
+        if flow.get("reviewed") and not flow.get("verdict_ok") and not workers.AUTO_FIX_REVIEW:
+            # the review (or the merge guard) turned it down: keep it in the archive, move on
+            blockers = " / ".join(str(x) for x in (flow.get("seo_blockers") or []))
+            required = " / ".join(str(x) for x in (flow.get("required") or []))
+            archive.reject_pr(("머지 검사: " + blockers) if blockers else ("리뷰 반려: " + (required or "고칠 게 있어요")))
+            return None
         if not flow.get("reviewed"):
             return jobs.start_task("review", f"PR #{flow['pr'].get('number')} 리뷰 시작 (자동)", workers.review_and_merge)
         if flow.get("verdict_ok"):
@@ -237,6 +247,11 @@ def _next_step() -> str | None:
             return None  # stage shows stuck; do not keep starting deploy jobs
         return jobs.start_task("deploy", "사이트 올리기 시작 (자동)", workers.deploy)
     if _dirty():
+        rec = watchdog.blocked(site.id, "issue")
+        if rec:   # PR creation failed the same way 3 times: keep the change, clean the folder, move on
+            archive.shelve_dirty(f"PR 만들기 {rec.get('n', 3)}번 실패 · {str(rec.get('line') or '')[:160]}")
+            watchdog.unblock(site.id, "issue")
+            return None
         return jobs.start_task("issue", "바뀐 내용 PR 만들기 시작 (자동)", workers.issue_pr, "")
     return None
 
@@ -339,21 +354,8 @@ def _loop() -> None:
                 print(f"seo_guard alert {line}")
         except Exception as exc:  # noqa: BLE001
             print(f"seo_guard watch: {exc}")
-        states = office_states()
-        for s in sites.enabled():
-            if not states.get(s.office, False):
-                continue
-            try:
-                from app.work import seo_guard
-                if seo_guard.frozen(s.id):
-                    continue   # frozen sites take no automatic work
-            except Exception as exc:  # noqa: BLE001
-                print(f"seo_guard frozen {s.id}: {exc}")
-            try:
-                with sites.use(s.id):
-                    next_step()
-            except Exception as exc:  # noqa: BLE001
-                print(f"autoship loop {s.id}: {exc}")
+        # 2026-11-30: the run queue's loop drives each site's line (workqueue._loop → ship_step);
+        # this loop only watches search traffic.
         time.sleep(LOOP_SEC)
 
 

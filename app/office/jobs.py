@@ -195,6 +195,14 @@ def start(role: str, start_line: str, target: Callable[..., str], *args: Any,
                 except Exception as halt_exc:  # noqa: BLE001
                     print(f"claude halt failed: {halt_exc}")
             msg = f"못 했어요. {_bubble_err(exc)}"
+            if _task in FILE_TASKS:   # nothing half-done stays behind: the site's line goes on clean
+                try:
+                    from app.work import seo_guard
+                    undone = seo_guard.revert_since(sites.current().repo, began)
+                    if undone:
+                        msg += f" · 바꾸던 파일 {len(undone)}개는 되돌렸어요"
+                except Exception as rv_exc:  # noqa: BLE001
+                    print(f"job-fail revert: {rv_exc}")
             _set(role, running=False, line=msg, state="wait")
             work.event(msg, state="wait")
             try:   # same failure again and again → stop handing it out for a while (no tokens burned)
@@ -447,8 +455,8 @@ def _park(task: str, line: str, fn: Callable[..., Any], args: tuple, items: list
         why = str(getattr(_REQ, "why", "") or "").split(" · ")[0]
         _REQ.why = f"{why} · 실행 큐에 담았어요 · 자리가 나면 차례로 시작해요" if row else f"{why} · 이미 실행 큐에 있어요"
         try:
-            if workqueue.prefs()["queue_paused"] or workqueue._state().get("paused"):
-                _REQ.why += " (지금 큐가 멈춰 있어요 · 「실행 큐 다시 켜기」를 눌러야 시작해요)"
+            if workqueue._stopped():
+                _REQ.why += f" ({workqueue._stopped()})"
         except Exception:  # noqa: BLE001
             pass
         _REQ.code = "queued"
