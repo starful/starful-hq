@@ -49,6 +49,8 @@ def test_every_seat_work_action_task_is_in_task_team():
 def test_start_task_empty_roster_names_missing_task_team(monkeypatch):
     """Do not pretend the team is busy when TASK_TEAM forgot the task."""
     monkeypatch.setattr(office, "TASK_TEAM", {k: v for k, v in office.TASK_TEAM.items() if k != "ba_ja"})
+    monkeypatch.setattr(jobs, "site_slot", lambda site_id=None: "")
+    monkeypatch.setattr(jobs, "_NOQ", type("Q", (), {"on": True})())   # as the run queue starts it
     jobs.reset_request()
     assert jobs.start_task("ba_ja", "x", lambda w: "ok") is None
     why = jobs.request_result()["why"]

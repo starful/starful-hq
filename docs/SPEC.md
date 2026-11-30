@@ -175,6 +175,14 @@ PR 실패와 토큰 낭비를 줄이려고 끔. 사람이 버튼으로는 계속
 - 리뷰 지적 자동 고치기: `workers.AUTO_FIX_REVIEW = False` → 리뷰가 막으면 `needs_person` 걸고 멈춤 · 「고치기 맡기기」 버튼은 그대로
 - Claude 한도: 「JSON을 주지 않았어요」 같은 빈 응답일 때 사용량을 직접 확인해 한도면 halt (같은 실패 반복 방지)
 
+## 7-0-2. 시작은 큐 하나 · 사이트당 파일 작업 하나 (2026-11-30)
+
+- 파일을 바꾸는 일 `jobs.FILE_TASKS`(쓰기·다듬기·검색·일본어화·이미지·최적화/공통화/기능 refactor*)는 버튼·회의·잡 안의 hand-off 어디서 시작해도 `jobs._file_gate`가 실행 큐에 담음(code `queue_first`, 화면 「실행 큐에 담았어요」)
+- 큐(`jobs.no_queue()` 안)가 꺼낼 때 `jobs.site_slot()`이 비어 있어야 시작: 그 사이트에 도는 파일 작업 없음 · 열린 PR 없음 · 머지 뒤 배포 끝남 · PR로 안 올린 변경 없음(사장님 WIP 제외). 아니면 code `slot`으로 대기(이유 표시, 다음 바퀴에 다시)
+- 그래서 한 일 = 한 PR. autoship은 그 사이트 파일 작업이 도는 동안 PR을 만들지 않음
+- 파일을 안 바꾸는 일(리서치·분석·회의·PR 리뷰·배포)은 그대로 바로 시작
+- 테스트 `tests/test_site_slot.py`
+
 ## 7-0-1. 글 규칙은 한 곳 (`seo_guard.page_check`, 2026-11-30)
 
 - 규칙: `page_problem`(언어 바뀜·AI 메모·절반 이하·2.5배) · `lang_problem`(선언 언어와 본문) · `LEAK` · `site_rule`(그 사이트 `scripts/content_specs.py` — Cloud Build 배포 검사와 같은 함수, 예: krcampus 가이드 길이) · `config()`(PR 하나의 기존 페이지·제목 수)

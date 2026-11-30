@@ -91,7 +91,7 @@ def test_team_splits_work_across_free_members(monkeypatch, tmp_path):
     assert sorted(sum(got.values(), [])) == list(range(15))
 
 
-def test_same_kind_of_work_is_not_handed_out_twice():
+def test_same_kind_of_work_is_not_handed_out_twice(monkeypatch):
     import threading
     from app.office import jobs
     gate = threading.Event()
@@ -100,6 +100,8 @@ def test_same_kind_of_work_is_not_handed_out_twice():
         gate.wait(5)
         return "ok"
 
+    monkeypatch.setattr(jobs, "site_slot", lambda site_id=None: "")   # team logic only (the site slot has its own tests)
+    monkeypatch.setattr(jobs, "_NOQ", type("Q", (), {"on": True})())   # as the run queue starts it
     jobs.JOBS.clear()
     first = jobs.start_task("refactor_front", "소스정리 시작", slow)
     assert first in office.TEAMS["dev"]
@@ -109,10 +111,12 @@ def test_same_kind_of_work_is_not_handed_out_twice():
     gate.set()
 
 
-def test_items_in_progress_are_skipped():
+def test_items_in_progress_are_skipped(monkeypatch):
     import threading
     from app.office import jobs
     gate = threading.Event()
+    monkeypatch.setattr(jobs, "site_slot", lambda site_id=None: "")   # team logic only (the site slot has its own tests)
+    monkeypatch.setattr(jobs, "_NOQ", type("Q", (), {"on": True})())   # as the run queue starts it
     jobs.JOBS.clear()
 
     def slow(work, chunk):
