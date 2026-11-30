@@ -337,7 +337,56 @@ def request_result() -> dict[str, Any]:
 
 _LAST = threading.local()   # last refusal code on this thread, also inside jobs (hand-offs)
 _NOQ = threading.local()    # set while the run queue / autoship starts work: never park it again
-PARK_CODES = ("busy", "capacity", "hours", "wip")
+PARK_CODES = ("busy", "capacity", "hours", "wip", "queue_first")
+# Work that changes a site's files (pages, images, code). One site runs ONE of these at a time, and only
+# when the site has no open PR and nothing unshipped: each job becomes its own PR (2026-11-30).
+# Every start of such work goes through the run queue; the queue starts it when the site is free.
+FILE_TASKS = ("write", "polish", "search", "ba_ja", "images", "refactor", "refactor_front", "refactor_back", "optimize")
+
+
+def site_slot(site_id: str | None = None) -> str:
+    """'' when this site may start file work now, else why it waits."""
+    sid = site_id or sites.current_id()
+    with _LOCK:
+        for j in JOBS.values():
+            if j.get("running") and (j.get("site") or sites.DEFAULT_SITE) == sid and j.get("task") in FILE_TASKS:
+                return f"{office.staff_by_role(j.get('kind') or '')['name'] if j.get('kind') else '누군가'}이(가) 이 사이트 파일 작업 중이에요 · 끝나고 PR이 나간 뒤 다음 일"
+    flow = office.read_flow()
+    pr = flow.get("pr") or {}
+    if pr and not flow.get("merged"):
+        return f"열린 PR #{pr.get('number', '?')}이 머지된 뒤 다음 일을 시작해요"
+    if flow.get("merged") and not flow.get("deployed"):
+        return "머지된 변경을 올린 뒤 다음 일을 시작해요"
+    try:
+        from app import snapshot
+        files = snapshot._git_all_dirty()
+        mine = [f for f in files if f not in set(snapshot.owner_wip(files))]
+        if mine:
+            return f"아직 PR로 안 올린 변경이 있어요 ({mine[0]} 등 {len(mine)}개) · PR이 나간 뒤 다음 일"
+    except Exception as exc:  # noqa: BLE001
+        print(f"site_slot dirty: {exc}")
+    return ""
+
+
+def _file_gate(task: str, line: str, fn: Callable[..., Any], args: tuple, items: list | None = None) -> bool:
+    """File work: from outside the queue → put it in the queue (True = handled, do not start here).
+    From the queue → start only when the site slot is free (True = refused, wait)."""
+    if task not in FILE_TASKS:
+        return False
+    if not getattr(_NOQ, "on", False):
+        _LAST.code = "queue_first"
+        if not getattr(_IN_JOB, "on", False):
+            _REQ.tried, _REQ.why, _REQ.code = True, "파일 작업은 사이트마다 하나씩 차례로 해요", "queue_first"
+        if _park(task, line, fn, args, items):
+            from app.work import workqueue
+            workqueue.kick(sites.current_id())
+            return True
+        # cannot be stored (a lambda target): fall through to the slot rule below
+    why = site_slot()
+    if why:
+        _refused(why, "slot")
+        return True
+    return False
 
 
 def _refused(why: str, code: str = "busy") -> None:
@@ -422,9 +471,16 @@ def start_task(task: str, start_line: str, target: Callable[..., str], *args: An
     """Start now, or (refused for seats/hours/WIP) park it in the run queue — see _park."""
     _LAST.code = ""
     who = _start_task_now(task, start_line, target, *args, _from=_from)
-    if not who:
+    if not who and getattr(_LAST, "code", "") != "queue_first":   # queue_first: already in the queue
         _park(task, start_line, target, args)
     return who
+
+
+def _line_template(start_line: Callable[[int], str], task: str) -> str:
+    try:
+        return start_line("{n}")
+    except Exception:  # noqa: BLE001
+        return task
 
 
 def _repeat_block(task: str) -> bool:
@@ -449,6 +505,8 @@ def _start_task_now(task: str, start_line: str, target: Callable[..., str], *arg
     work (e.g. a second 소스정리 while one is running).
     """
     if _repeat_block(task):
+        return None
+    if _file_gate(task, start_line, target, args):
         return None
     if task in FROZEN_TASKS:
         try:
@@ -518,7 +576,7 @@ def start_task_split(task: str, items: list, start_line: Callable[[int], str], t
             return []
         items = list(items)[:left]   # one PR stays inside the SEO guard (pages · titles)
     started = _start_task_split_now(task, items, start_line, target, *extra)
-    if not started and items:
+    if not started and items and getattr(_LAST, "code", "") != "queue_first":
         try:
             line = start_line("{n}")
         except Exception:  # noqa: BLE001
@@ -530,6 +588,8 @@ def start_task_split(task: str, items: list, start_line: Callable[[int], str], t
 def _start_task_split_now(task: str, items: list, start_line: Callable[[int], str], target: Callable[..., str], *extra: Any):
     """Split items across the free members of the task's team (see start_team)."""
     if _repeat_block(task):
+        return []
+    if _file_gate(task, _line_template(start_line, task), target, extra, list(items)):
         return []
     if task in FROZEN_TASKS:
         try:

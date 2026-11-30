@@ -207,6 +207,10 @@ def _next_step() -> str | None:
         print(f"autoship sync_merged: {exc}")
     flow = office.read_flow()
     open_pr = bool(flow.get("pr")) and not flow.get("merged")
+    with jobs._LOCK:   # a half-finished job's files must not go into a PR
+        if any(j.get("running") and (j.get("site") or sites.DEFAULT_SITE) == sites.current_id()
+               and j.get("task") in jobs.FILE_TASKS for j in jobs.JOBS.values()):
+            return None
     if open_pr:
         if flow.get("merge_conflict"):
             return None  # conflict: stop retrying until a person fixes / clears
