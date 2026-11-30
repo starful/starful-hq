@@ -167,6 +167,14 @@ CompanyDB는 `can_research: false` · 직접 입력 없음. 기획 상세 **회�
 - 한눈에 맨 위 `.qboard`: 「작업 n/상한 · 대기 n · 보류 n · 큐 멈춤 n곳」 → 팝업에 진행·대기·보류·멈춘 사이트 (`routes._queue_board`)
 - 검색 백로그 항상 켬 · 회의 액션 일괄 담기 `MAX_BATCH = 15` (`actions.py`, `routes.py`)
 
+## 7-0. 자동으로 하지 않는 것 (2026-11-30)
+
+PR 실패와 토큰 낭비를 줄이려고 끔. 사람이 버튼으로는 계속 할 수 있음.
+- autodev 자동 최적화: `autodev.ENABLED = False` (작은 PR만 하루 여러 개 만들던 것)
+- 리서치 뒤 자동 쓰기 2편: `actions._research`가 0편
+- 리뷰 지적 자동 고치기: `workers.AUTO_FIX_REVIEW = False` → 리뷰가 막으면 `needs_person` 걸고 멈춤 · 「고치기 맡기기」 버튼은 그대로
+- Claude 한도: 「JSON을 주지 않았어요」 같은 빈 응답일 때 사용량을 직접 확인해 한도면 halt (같은 실패 반복 방지)
+
 ## 7-1. 자가 점검 (`app/work/watchdog.py`, 2026-11-25)
 
 HQ가 사람 없이도 멈추지 않고, 같은 실패에 토큰을 태우지 않게.

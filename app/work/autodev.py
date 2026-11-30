@@ -128,7 +128,16 @@ def tick() -> str:
         return _tick()
 
 
+ENABLED = False   # 2026-11-30: automatic 최적화 made many tiny PRs (a bracket in a comment); a person starts it
+
+
 def _tick() -> str:
+    if not ENABLED:
+        return "자동 최적화 꺼짐"
+    return _tick_on()
+
+
+def _tick_on() -> str:
     if not is_on():
         return "꺼짐"
     why = blocked()

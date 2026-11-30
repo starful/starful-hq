@@ -173,6 +173,7 @@ def test_required_code_routes_over_posts():
 
 def test_failed_review_hands_fixes_on_until_the_round_limit(monkeypatch, tmp_path):
     from app.work import workers
+    monkeypatch.setattr(workers, "AUTO_FIX_REVIEW", True)   # the automatic fix loop (off by default since 2026-11-30)
     monkeypatch.setattr(office, "FLOW_PATH", tmp_path / "flow.json")
     started = []
     monkeypatch.setattr(jobs, "start_task", lambda task, line, fn, *a, _from="": started.append(task) or "seoyeon")
@@ -196,6 +197,7 @@ def test_failed_review_hands_fixes_on_until_the_round_limit(monkeypatch, tmp_pat
 def test_code_required_on_mixed_pr_goes_to_dev(monkeypatch, tmp_path):
     """okcaddie: PR has posts + code, but 필수 names .py → fix_code, not marketing fix."""
     from app.work import workers
+    monkeypatch.setattr(workers, "AUTO_FIX_REVIEW", True)   # the automatic fix loop (off by default since 2026-11-30)
     monkeypatch.setattr(office, "FLOW_PATH", tmp_path / "flow.json")
     started = []
     monkeypatch.setattr(jobs, "start_task", lambda task, line, fn, *a, _from="": started.append(task) or "doyoon")

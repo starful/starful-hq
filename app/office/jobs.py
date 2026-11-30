@@ -172,7 +172,13 @@ def start(role: str, start_line: str, target: Callable[..., str], *args: Any,
         except Exception as exc:  # noqa: BLE001 - surface any failure on the bubble
             traceback.print_exc()
             from app import tools as tools_mod
-            if tools_mod.is_claude_limit_error(exc):
+            limit_hit = tools_mod.is_claude_limit_error(exc)
+            if not limit_hit and any(w in str(exc).lower() for w in ("no json", "returned nothing", "claude cli failed")):
+                try:   # the CLI sometimes answers the limit as plain text: check the usage itself
+                    limit_hit = bool(tools_mod.claude_blocked()[0])
+                except Exception:  # noqa: BLE001
+                    limit_hit = False
+            if limit_hit:
                 try:
                     tools_mod.halt_claude_limit(str(exc))
                 except Exception as halt_exc:  # noqa: BLE001
@@ -182,7 +188,7 @@ def start(role: str, start_line: str, target: Callable[..., str], *args: Any,
             work.event(msg, state="wait")
             try:   # same failure again and again → stop handing it out for a while (no tokens burned)
                 from app.work import watchdog
-                if not tools_mod.is_claude_limit_error(exc):
+                if not limit_hit:
                     note = watchdog.record(site, _task, False, msg)
                     if note:
                         work.event(note, state="wait")

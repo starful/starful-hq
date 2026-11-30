@@ -214,8 +214,8 @@ def _next_step() -> str | None:
             return jobs.start_task("review", f"PR #{flow['pr'].get('number')} 리뷰 시작 (자동)", workers.review_and_merge)
         if flow.get("verdict_ok"):
             return jobs.start_task("review", f"PR #{flow['pr'].get('number')} 머지 시작 (자동)", workers.review_and_merge, True)
-        if int(flow.get("review_round") or 0) >= workers.MAX_FIX_ROUNDS:
-            return None   # the review keeps blocking it: a person decides
+        if not workers.AUTO_FIX_REVIEW or int(flow.get("review_round") or 0) >= workers.MAX_FIX_ROUNDS:
+            return None   # the review blocks it: a person decides (no automatic fix rounds)
         who, _kind = workers.start_fix_for_review()
         return who
     if flow.get("merged") and not flow.get("deployed"):
