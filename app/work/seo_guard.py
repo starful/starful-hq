@@ -111,11 +111,85 @@ def lang_problem(path: str, text: str) -> str:
     return ""
 
 
-def screen_worktree(repo) -> list[tuple[str, str]]:
-    """Before a PR is opened: take out every changed page that went wrong, whoever wrote it.
+# ---------- one page check, used everywhere (2026-11-30: rules in one place) ----------
+# The page rules live here and only here:
+#   page_problem   language switched · AI notes · cut by half · blown up 2.5×
+#   lang_problem   body not in the page's declared language (lang: / _en _ja _ko _zh)
+#   LEAK           AI drafting notes
+#   site_rule      the site's OWN deploy rule (scripts/content_specs.py, e.g. krcampus JA guide ≥ 5500 chars)
+#   config()       how many existing pages / titles one PR may change (edit_budget at start, check_diff at merge)
+# Checked when work starts (edit_budget), when a job ends (screen_worktree since=…), before a PR and at merge.
+
+_SPECS: dict[str, Any] = {}
+
+
+def _site_specs(repo) -> Any:
+    """The site's scripts/content_specs.py (what its Cloud Build seo-guard runs), or None."""
+    import importlib.util
+    path = Path(repo) / "scripts" / "content_specs.py"
+    if not path.is_file():
+        return None
+    key = f"{path}:{path.stat().st_mtime}"
+    if key not in _SPECS:
+        try:
+            spec = importlib.util.spec_from_file_location(f"site_specs_{abs(hash(key))}", path)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)   # type: ignore[union-attr]
+            _SPECS[key] = mod
+        except Exception as exc:  # noqa: BLE001
+            print(f"site specs {path}: {exc}")
+            _SPECS[key] = None
+    return _SPECS[key]
+
+
+def site_rule(repo, path: str, text: str) -> str:
+    """The site's own deploy rule for this page ('' = passes or the site has none)."""
+    mod = _site_specs(repo)
+    if mod is None or not hasattr(mod, "validate_body") or not hasattr(mod, "kind_from_filename"):
+        return ""
+    try:
+        import yaml
+        meta: Any = {}
+        body = text
+        end = text.find("\n---", 3) if text.startswith("---") else -1
+        if end > 0:
+            meta = yaml.safe_load(text[3:end]) or {}
+            body = text[end + 4:]
+        kind = mod.kind_from_filename(Path(path).name, meta if isinstance(meta, dict) else {})
+        if not kind:
+            return ""
+        ok, reason = mod.validate_body(kind, body.lstrip("\n"), allow_too_long=True)
+        return "" if ok else f"사이트 배포 검사에 걸려요: {reason}"
+    except Exception as exc:  # noqa: BLE001
+        print(f"site rule {path}: {exc}")
+        return ""
+
+
+def page_check(repo, path: str, old: str, new: str) -> str:
+    """Why this page must not go out ('' = fine). old = '' for a new page."""
+    if old:
+        if lang_problem(path, old) and not lang_problem(path, new):
+            return site_rule(repo, path, new)   # a repair into its own language
+        if _front(old).get("lang") != _front(new).get("lang") and not lang_problem(path, new):
+            return site_rule(repo, path, new)   # a declared translation (lang: en → ja)
+        why = page_problem(_body(old), _body(new)) or lang_problem(path, new)
+    else:
+        why = lang_problem(path, new) or ("AI 작업 메모가 섞였어요" if any(LEAK.search(l.strip()) for l in new.splitlines()) else "")
+    if why:
+        return why
+    # the site rule only for pages that passed it before (or are new): an old page that already
+    # fails is not this change's fault and must not block it
+    if old and site_rule(repo, path, old):
+        return ""
+    return site_rule(repo, path, new)
+
+
+def screen_worktree(repo, since: float = 0.0) -> list[tuple[str, str]]:
+    """Take out every changed page that fails page_check, whoever wrote it.
 
     Modified page → put back as it was (git checkout). New page → moved to data/quarantine/<site>/.
-    Returns (path, why) for what was taken out. (2026-11-24: Korean rewrites kept reaching review.)
+    since > 0: only pages written at or after that time (a job's own pages, checked when it ends).
+    Returns (path, why) for what was taken out.
     """
     import shutil
     import subprocess
@@ -130,22 +204,19 @@ def screen_worktree(repo) -> list[tuple[str, str]]:
             continue
         full = Path(repo) / path
         try:
+            if since and full.stat().st_mtime < since:
+                continue
             new = full.read_text(encoding="utf-8")
         except OSError:
             continue
         if code.strip() == "M":
             old = git("show", f"HEAD:{path}").stdout
-            if old and lang_problem(path, old) and not lang_problem(path, new):
-                continue   # a repair: the page was in the wrong language and now matches its own (2026-11-26)
-            if old and _front(old).get("lang") != _front(new).get("lang") and not lang_problem(path, new):
-                continue   # a declared translation (lang: en → ja, BA 일본어화) that matches its new language
-            why = page_problem(_body(old) if old else "", _body(new)) if old else ""
-            why = why or lang_problem(path, new)
+            why = page_check(repo, path, old, new) if old else ""
             if why:
                 git("checkout", "--", path)
                 out.append((path, why))
         elif code.strip() in ("??", "A"):
-            why = lang_problem(path, new) or ("AI 작업 메모가 섞였어요" if any(LEAK.search(l.strip()) for l in new.splitlines()) else "")
+            why = page_check(repo, path, "", new)
             if why:
                 q = sites.ROOT / "data" / "quarantine" / sites.current_id() / path
                 q.parent.mkdir(parents=True, exist_ok=True)

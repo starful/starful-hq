@@ -175,6 +175,13 @@ PR 실패와 토큰 낭비를 줄이려고 끔. 사람이 버튼으로는 계속
 - 리뷰 지적 자동 고치기: `workers.AUTO_FIX_REVIEW = False` → 리뷰가 막으면 `needs_person` 걸고 멈춤 · 「고치기 맡기기」 버튼은 그대로
 - Claude 한도: 「JSON을 주지 않았어요」 같은 빈 응답일 때 사용량을 직접 확인해 한도면 halt (같은 실패 반복 방지)
 
+## 7-0-1. 글 규칙은 한 곳 (`seo_guard.page_check`, 2026-11-30)
+
+- 규칙: `page_problem`(언어 바뀜·AI 메모·절반 이하·2.5배) · `lang_problem`(선언 언어와 본문) · `LEAK` · `site_rule`(그 사이트 `scripts/content_specs.py` — Cloud Build 배포 검사와 같은 함수, 예: krcampus 가이드 길이) · `config()`(PR 하나의 기존 페이지·제목 수)
+- 적용: 일을 줄 때(`edit_budget`) → **잡이 끝날 때**(`jobs.run`이 글 바꾸는 일(`FROZEN_TASKS`) 뒤 `screen_worktree(repo, since=시작시각)` → 그 잡이 쓴 글 중 걸린 것은 바로 되돌림/격리) → PR 직전(`screen_worktree`) → 머지(`check_branch`)
+- 원래 사이트 규칙을 못 지키던 기존 페이지는 이번 변경 탓이 아니라서 막지 않음
+- 테스트 `tests/test_page_rules.py`
+
 ## 7-1. 자가 점검 (`app/work/watchdog.py`, 2026-11-25)
 
 HQ가 사람 없이도 멈추지 않고, 같은 실패에 토큰을 태우지 않게.
