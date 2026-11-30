@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 import traceback
 from typing import Any, Callable
 
@@ -155,8 +156,18 @@ def start(role: str, start_line: str, target: Callable[..., str], *args: Any,
     def run() -> None:
         sites.set_current(site)   # the job keeps its site; hand-offs started here stay on it
         _IN_JOB.on = True
+        began = time.time() - 2
         try:
             done = target(work, *args, **kwargs) or "끝났어요"
+            if _task in FROZEN_TASKS:   # a job that writes pages: check its own pages now, not at the PR
+                try:
+                    from app.work import seo_guard
+                    bad = seo_guard.screen_worktree(sites.current().repo, since=began)
+                    if bad:
+                        done += (f" · 검사에 걸린 {len(bad)}편은 되돌렸어요 "
+                                 f"({bad[0][0].split('/')[-1]}: {bad[0][1][:80]})")
+                except Exception as sc_exc:  # noqa: BLE001
+                    print(f"job-end screen: {sc_exc}")
             _set(role, running=False, line=done, state="done")
             work.event(done, state="done")
             try:
