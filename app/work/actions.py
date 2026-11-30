@@ -81,7 +81,7 @@ def _polish_rels() -> list[str]:
 
 def _research():
     seeds = (workers.seed_options().get("defaults") or [])[:5]
-    return jobs.start_task("research", "트렌드 리서치 시작", workers.research, seeds, 2, 10)
+    return jobs.start_task("research", "트렌드 리서치 시작", workers.research, seeds, 0, 10)   # 2026-11-30: no automatic writing after research
 
 
 def _write():

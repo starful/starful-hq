@@ -1351,6 +1351,9 @@ def _pr_has_posts(flow: dict) -> bool:
     return any(n.strip().endswith(".md") and n.strip().startswith(root) for n in names)
 
 
+AUTO_FIX_REVIEW = False   # review → fix → review loop by itself (off since 2026-11-30)
+
+
 def start_fix_for_review(_from: str = "") -> tuple[str | None, str]:
     """Hand open-PR review fixes to the right team. Returns (who, kind) where kind is
     fix_code | fix | needs_person. Code 필수 (even on mixed PRs) → fix_code."""
@@ -1380,7 +1383,11 @@ def review_and_merge(work, force: bool = False, review_only: bool = False) -> st
         verdict = review_pr(work)
         flow = office.read_flow()
         if not flow.get("verdict_ok"):
-            # hand the required fixes on by itself; the round limit in review_pr ends the cycle
+            # 2026-11-30: no automatic fix rounds (they spent tokens and often made it worse).
+            # The PR waits; a person reads the review and presses 「고치기 맡기기」 or fixes it.
+            if not AUTO_FIX_REVIEW:
+                office.write_flow(needs_person=True)
+                return f"{verdict} · 머지를 멈췄어요. 리뷰를 보고 「고치기 맡기기」를 누르거나 직접 고쳐 주세요"
             if int(flow.get("review_round") or 0) >= MAX_FIX_ROUNDS:
                 return f"{verdict} · 머지는 멈췄어요 (막는 문제가 있어요. 리뷰를 봐 주세요)"
             who, kind = start_fix_for_review(_from=work.role)
