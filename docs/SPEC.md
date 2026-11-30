@@ -200,10 +200,15 @@ HQ가 사람 없이도 멈추지 않고, 같은 실패에 토큰을 태우지 �
 
 ## 8. 자동 진행 (`autoship.py` · `workers.py`)
 
+**사이트 줄 (2026-11-30 · 이 절의 층 토글·큐 pause 설명보다 우선):**
+- 실행 큐 루프가 사이트마다 `autoship.ship_step` → `next_item` 순서로 한 줄을 끝까지 몬다: 일 → PR → 리뷰 → 머지 → 배포 → 다음 일. autoship 루프는 노출 감시·hand-off 스캔만
+- 스위치는 「전체 멈춤」 하나(`tools.set_manual_stop` · `data/hq_stop.json` · `POST /hq/stop`, 큐 팝업 버튼). 층 자동 진행 토글·사이트별 큐 pause는 없앰(`set_enabled`는 아무것도 안 함, prefs의 queue_paused는 무시). 소등 층·동결 사이트는 그대로 쉼
+- 실패: 파일 일 실패 → 그 일이 바꾼 파일만 되돌림(`seo_guard.revert_since`, 새 파일은 data/quarantine) · PR 만들기 같은 이유 3번 실패 → 변경을 보관함에(`archive.shelve_dirty`) 폴더 정리 · 리뷰 반려/머지 검사 반려/머지 충돌 → `archive.reject_pr`(PR 닫고 보관함) · 배포 실패 → watchdog가 그 사이트만 묶고 「점검 1건」 · Claude 한도 → 전체 줄 멈춤 후 풀리면 자동 재개 · HQ 재시작 → git/GitHub 상태에서 이어감
+- 보관함: `data/archive/<site>/<id>/`(meta.json · changes.patch · files/). 한눈에 사이트 팝업 「지금 줄 · 다음에 할 일 · 보관함」, 「되살리기」(`POST /site/<site>/archive/restore`)는 자리가 비었을 때 변경을 되돌려 놓아 줄이 다시 PR로 태움
+
 - `LOOP_SEC = 180` · `KICK_DELAY = 4.0`. 꺼진 층·동결 사이트(`seo_guard.frozen`)는 스킵. 층 설정이 없으면 꺼짐(2026-11-21부터)
 - 루프 시작 1회 `handoff.scan_all()` · 매 루프 `seo_guard.watch_traffic()`(하루 1번만 실제 점검)
 - stage: changes → pr → (고치기) → deploy → check / stuck / idle. UI: 현황 `ss-actions` 한 줄(회의 결과 · 올렸어요·시각 · 사이트 열기). 확인 버튼 없음. 개발 탭·상세에 반영 블록 없음
-- 층 자동 진행 토글: 헤더 층 선택 메뉴(`_site_switch.html` · `POST /office/<id>/autoship`)만. 팀 탭·상세에는 없음
 - changes: `issue_pr` (okadmin `github_ops.ship_prepare`)
 - pr: `review_and_merge`. 리뷰는 Claude가 「판정: / 요약 / 필수 / 제안」 줄 → `split_review`
   - `_is_none`: 「필수: 없음 (설명)」은 없음으로 · `_is_resolved_note`: 「이전 필수…해결됨」 제외

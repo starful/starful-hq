@@ -320,9 +320,6 @@ def _queue_board() -> dict:
     waiting, held, paused = [], [], []
     for s in sites.enabled():
         with sites.use(s.id):
-            p = workqueue.prefs(s.id)
-            if p.get("queue_paused") or workqueue._state(s.id).get("paused"):
-                paused.append(s.label)
             for x in workqueue.list_items(s.id, include_done=False):
                 row = {"site": s.label, "title": str(x.get("label") or x.get("task") or "")
                        + (" · " + str(x.get("title"))[:60] if x.get("title") else ""),
@@ -333,7 +330,8 @@ def _queue_board() -> dict:
                     held.append(row)
     from app.work import watchdog
     return {"health": watchdog.status(), "max": jobs.max_concurrent(), "busy": heavy, "running": running,
-            "waiting": waiting, "held": held, "paused": paused}
+            "waiting": waiting, "held": held, "paused": paused,
+            "stopped": tools.line_stopped(), "manual_stop": bool(tools.manual_stop_info())}
 
 
 def _glance(snap: dict) -> list[dict]:
@@ -784,7 +782,7 @@ def site_status():
                 break
     from app.work import workqueue as _wq
     return _render_site("status", tool_rows=tools.status(), proposal=proposal,
-                        queue_paused=bool(_wq.prefs()["queue_paused"] or _wq._state().get("paused")),
+                        queue_paused=False,
                         focus_opts=planning.focus_map(),
                         meeting_on=meeting.running("all"), leaders_on=meeting.running("leaders"),
                         site_prefs=workqueue.prefs())
@@ -890,48 +888,12 @@ def site_affiliate_save():
 
 
 @app.post("/site/<site>/autoship")
-def site_autoship():
-    """Toggle autoship for the current site's floor (office)."""
-    from app.work import autoship
-    on = request.form.get("on") == "1"
-    oid = autoship.set_enabled(on)
-    off = sites.OFFICES.get(oid)
-    label = off.floor_label if off else oid
-    if on:
-        for s in sites.office_sites(oid):
-            if s.enabled:
-                autoship.kick(s.id)
-    msg = (f"{label} 자동 진행을 켰어요 · 이 층 사이트 PR·리뷰·머지·배포를 알아서 해요"
-           if on else f"{label} 자동 진행을 껐어요 · 버튼으로 진행해요")
-    return jsonify({"ok": True, "msg": msg, "office": oid, "on": on, "floor_label": label}) if _fetch() \
-        else redirect(url_for("site_status"))
-
-
 @app.post("/office/<office_id>/autoship")
-def office_autoship(office_id: str):
-    """Toggle autoship for a floor without entering a site."""
-    from app.work import autoship
-    from app import tools as tools_mod
-    if office_id not in sites.OFFICES:
-        abort(404)
-    on = request.form.get("on") == "1"
-    if on:
-        blocked, why = tools_mod.claude_blocked()
-        if blocked:
-            msg = f"Claude 한도라 자동 진행을 못 켜요 · {why}"
-            return jsonify({"ok": False, "msg": msg, "office": office_id, "on": False}) if _fetch() \
-                else redirect(request.referrer or url_for("home"))
-        tools_mod.clear_claude_halt()
-    autoship.set_enabled(on, office_id=office_id)
-    off = sites.OFFICES[office_id]
-    if on:
-        for s in sites.office_sites(office_id):
-            if s.enabled:
-                autoship.kick(s.id)
-    msg = (f"{off.floor_label} 자동 진행을 켰어요 · 이 층 사이트 PR·리뷰·머지·배포를 알아서 해요"
-           if on else f"{off.floor_label} 자동 진행을 껐어요 · 버튼으로 진행해요")
-    return jsonify({"ok": True, "msg": msg, "office": office_id, "on": on, "floor_label": off.floor_label}) if _fetch() \
-        else redirect(request.referrer or url_for("home"))
+def office_autoship(office_id: str = ""):
+    """Floors have no autoship switch any more (2026-11-30): the run queue ships every open floor.
+    Use 「전체 멈춤」 (POST /hq/stop) to stop everything."""
+    msg = "층별 자동 진행 스위치는 없어졌어요 · 멈추려면 한눈에의 「전체 멈춤」을 눌러 주세요"
+    return jsonify({"ok": False, "msg": msg}) if _fetch() else redirect(request.referrer or url_for("home"))
 
 
 @app.post("/site/<site>/meeting/top")
@@ -976,20 +938,22 @@ def site_meeting_exclude():
     return _back("meet", proposal=pid)
 
 
+@app.post("/hq/stop")
 @app.post("/site/<site>/queue/pause")
-def site_queue_pause():
-    from app.work import workqueue
+def site_queue_pause(site: str = ""):
+    """The one switch: 「전체 멈춤」 (on=1) / 「다시 돌리기」 (on=0)."""
     from app import tools as tools_mod
     on = request.form.get("on") == "1"
-    if not on:
-        blocked, why = tools_mod.claude_blocked()
-        if blocked:
-            msg = f"Claude 한도라 실행 큐를 못 켜요 · {why}"
-            return jsonify({"ok": False, "msg": msg}) if _fetch() else redirect(url_for("site_status"))
-        tools_mod.clear_claude_halt()
-    workqueue.set_paused(on)
-    msg = "실행 큐를 멈췄어요" if on else "실행 큐를 다시 돌렸어요"
-    return jsonify({"ok": True, "msg": msg}) if _fetch() else redirect(url_for("site_status"))
+    msg = tools_mod.set_manual_stop(on)
+    return jsonify({"ok": True, "msg": msg}) if _fetch() else redirect(request.referrer or url_for("home"))
+
+
+@app.post("/site/<site>/archive/restore")
+def site_archive_restore():
+    """보관함 「되살리기」: the saved change comes back as uncommitted changes → the line opens a PR."""
+    from app.work import archive
+    out = archive.restore((request.form.get("id") or "").strip())
+    return jsonify(out) if _fetch() else redirect(request.referrer or url_for("site_status"))
 
 
 @app.post("/site/<site>/queue/start")

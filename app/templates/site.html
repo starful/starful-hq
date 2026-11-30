@@ -142,12 +142,6 @@
             {% if bad_tools %}
             <form method="post" action="{{ url_for('site_tools_check') }}" class="inline-form"><button class="act ghost small" type="submit">도구 다시 확인</button></form>
             {% endif %}
-            {% if queue_paused and not office.lights_off %}
-            <span class="chip bad" title="Claude 한도 등으로 이 사이트 실행 큐가 멈췄어요. 맡긴 일이 큐에만 쌓이고 시작하지 않아요">⏸ 실행 큐 멈춤</span>
-            {% if not claude_limit %}
-            <form method="post" action="{{ url_for('site_queue_pause') }}" class="inline-form"><input type="hidden" name="on" value="0"><button class="act small" type="submit">실행 큐 다시 켜기</button></form>
-            {% endif %}
-            {% endif %}
         </div>
 
         <div class="ss-block">
@@ -679,12 +673,13 @@
                     <span class="qb-slot{{ ' full' if qb.busy >= qb.max }}">작업 {{ qb.busy }}/{{ qb.max }}</span>
                     <span class="qb-n{{ ' on' if qb.waiting }}">대기 {{ (qb.waiting or []) | length }}</span>
                     <span class="qb-n{{ ' on' if qb.held }}">보류 {{ (qb.held or []) | length }}</span>
-                    {% if qb.paused %}<span class="qb-n bad">큐 멈춤 {{ qb.paused | length }}곳</span>{% endif %}
+                    {% if qb.stopped %}<span class="qb-n bad">{{ qb.stopped }}</span>{% endif %}
                     {% set hl_items = (qb.health or {}).get('items') or [] %}
                     <span class="qb-n{{ ' bad' if hl_items }}">{{ '점검 ' ~ (hl_items | length) ~ '건' if hl_items else '점검 정상' }}</span>
                 </button>
                 <template id="gpop-qboard">
                     <header class="gp-head"><b>실행 큐</b><span class="gp-total">작업 {{ qb.busy }}/{{ qb.max }}</span></header>
+                    <form method="post" action="{{ url_for('site_queue_pause') }}" class="qpop-actions"><input type="hidden" name="on" value="{{ '0' if qb.manual_stop else '1' }}"><button class="act small{{ '' if qb.manual_stop else ' ghost' }}" type="submit">{{ '다시 돌리기' if qb.manual_stop else '전체 멈춤' }}</button>{% if not qb.manual_stop %}<small class="hint"> 새 일을 시작하지 않아요 · 진행 중인 일은 끝까지</small>{% endif %}</form>
                     {% if hl_items %}<h4>HQ 점검</h4>
                     <ul class="qpop-list">{% for r in hl_items %}<li class="qpop-held"><div class="qpop-top"><b>{{ r.label }}</b></div><p class="qpop-err">{{ r.text }}</p></li>{% endfor %}</ul>{% endif %}
                     <h4>지금 하는 일</h4>
@@ -693,7 +688,6 @@
                     <ul class="qpop-list">{% for r in qb.waiting %}<li class="qpop-queued"><div class="qpop-top"><b>{{ r.title }}</b><span>{{ r.site }}</span><i>{{ r.at }}</i></div>{% if r.why %}<p class="qpop-err">{{ r.why }}</p>{% endif %}</li>{% else %}<li class="hint">없어요</li>{% endfor %}</ul>
                     {% if qb.held %}<h4>보류 {{ qb.held | length }}</h4>
                     <ul class="qpop-list">{% for r in qb.held %}<li class="qpop-held"><div class="qpop-top"><b>{{ r.title }}</b><span>{{ r.site }}</span><i>{{ r.at }}</i></div>{% if r.why %}<p class="qpop-err">{{ r.why }}</p>{% endif %}</li>{% endfor %}</ul>{% endif %}
-                    {% if qb.paused %}<h4>큐 멈춤</h4><p class="qpop-err">{{ qb.paused | join(' · ') }} — 현황 탭의 「실행 큐 다시 켜기」로 켜요</p>{% endif %}
                 </template>
             </div>
             <table class="glance-t">
@@ -703,32 +697,37 @@
                 {% set pk = pulse.kind or 'idle' %}
                 <tr class="site-row{{ ' here' if g.site.id == cur_site.id }}{{ ' is-busy' if pk == 'work' }}{{ ' is-stuck' if pk == 'stuck' }}{{ ' is-held' if pk == 'held' }}{{ ' is-queued' if pk == 'queued' }}">
                     <th><a href="{{ url_for('site_status', site=g.site.id) }}">{{ sico(g.site.id) }} {{ g.site.label }}</a></th>
-                    <td class="g-st">{% if pk != 'idle' and pulse.entries %}
-                        <button type="button" class="g-{{ 'work' if pk == 'work' else ('stuck' if pk == 'stuck' else ('held' if pk == 'held' else 'wait')) }} g-pulse" data-gpop="qpop-{{ g.site.id }}" data-track="ui:queue-pulse" data-track-detail="{{ g.site.id }}" title="눌러서 큐 내용 보기">{{ pulse.label }}</button>
+                    {% set line = pulse.line or {} %}{% set ls = line.step if line.step is number else -1 %}
+                    {% set kept = pulse.archive or [] %}
+                    <td class="g-st">{% if pk != 'idle' or kept %}
+                        <button type="button" class="g-{{ 'work' if pk == 'work' else ('stuck' if pk in ('stuck', 'bad') else ('held' if pk == 'held' else ('wait' if pk == 'queued' else 'idle'))) }} g-pulse" data-gpop="qpop-{{ g.site.id }}" data-track="ui:queue-pulse" data-track-detail="{{ g.site.id }}" title="눌러서 이 사이트 줄 보기">{{ pulse.label or ('보관 ' ~ (kept | length)) }}</button>
                         <template id="qpop-{{ g.site.id }}">
-                            <header class="gp-head">{{ sico(g.site.id) }}<b>{{ g.site.label }}</b><span class="gp-total">{{ pulse.label }}</span>
-                                {% if pulse.n_queued %}
-                                <button type="button" class="act ghost small qpop-go" data-queue-start data-queue-url="{{ url_for('site_queue_start', site=g.site.id) }}" data-track="ui:queue-start-all">대기 실행</button>
-                                {% endif %}
-                            </header>
+                            <header class="gp-head">{{ sico(g.site.id) }}<b>{{ g.site.label }}</b><span class="gp-total">{{ pulse.label or '쉬는 중' }}</span></header>
+                            <h4>지금 줄</h4>
+                            <ol class="qline">{% for name in (pulse.steps or []) %}<li class="{{ 'on' if loop.index0 == ls }}{{ ' bad' if loop.index0 == ls and line.bad }}{{ ' done' if loop.index0 < ls }}">{{ name }}</li>{% endfor %}</ol>
+                            <p class="qline-note{{ ' qpop-err' if line.bad }}">{{ line.note or '하는 일 없음 · 다음 일을 기다려요' }}</p>
+                            <h4>다음에 할 일 {{ (pulse.entries or []) | selectattr('status', 'ne', 'running') | list | length }}</h4>
                             <ul class="qpop-list">
-                            {% for it in pulse.entries %}
+                            {% for it in pulse.entries if it.status != 'running' %}
                                 <li class="qpop-{{ it.status }}">
                                     <div class="qpop-top"><b>{{ it.label or it.task }}</b>{% if it.who %}<span>{{ it.who }}</span>{% endif %}<i>{{ {'queued':'대기','running':'진행','held':'보류','failed':'실패'}.get(it.status, it.status) }}</i></div>
                                     <p>{{ it.title }}</p>
                                     {% if it.error %}<p class="qpop-err">{{ it.error }}</p>{% endif %}
-                                    {% if it.status == 'queued' and it.id %}
-                                    <p class="qpop-actions"><button type="button" class="act small qpop-go" data-queue-start data-queue-id="{{ it.id }}" data-queue-url="{{ url_for('site_queue_start', site=g.site.id) }}" data-track="ui:queue-start">지금 시작</button></p>
-                                    {% endif %}
+                                </li>
+                            {% else %}<li class="hint">없어요</li>{% endfor %}
+                            </ul>
+                            {% if kept %}<h4>보관함 {{ kept | length }}</h4>
+                            <ul class="qpop-list">
+                            {% for k in kept %}
+                                <li class="qpop-held">
+                                    <div class="qpop-top"><b>{{ k.title or k.id }}</b><i>{{ k.at[5:] if k.at else '' }}</i></div>
+                                    <p class="qpop-err">{{ k.reason }}</p>
+                                    <form method="post" action="{{ url_for('site_archive_restore', site=g.site.id) }}" class="qpop-actions"><input type="hidden" name="id" value="{{ k.id }}"><button class="act small" type="submit">되살리기</button></form>
                                 </li>
                             {% endfor %}
-                            </ul>
+                            </ul>{% endif %}
                             <p class="qpop-msg" data-qpop-msg hidden></p>
                         </template>
-                        {% elif pk == 'work' %}<span class="g-work">작업중</span>
-                        {% elif pk == 'stuck' %}<span class="g-stuck">멈춤</span>
-                        {% elif pk == 'queued' %}<span class="g-wait">{{ pulse.label }}</span>
-                        {% elif pk == 'held' %}<span class="g-held">{{ pulse.label }}</span>
                         {% else %}<span class="g-idle">—</span>{% endif %}</td>
                     {% if g.ready %}
                     <td><button type="button" class="g-count" data-gpop="gpop-{{ g.site.id }}" data-track="ui:glance" data-track-detail="{{ g.site.id }}" title="눌러서 종류·언어별 보기">{{ '{:,}'.format(g.posts) }}</button>

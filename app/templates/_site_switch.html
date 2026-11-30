@@ -19,11 +19,6 @@
                    href="{{ url_for('site_status', site=sid) }}" data-site="{{ sid }}"
                    title="{{ s.blurb }}{% if b %} · 작업중{% endif %}"{% if not s.enabled %} aria-disabled="true"{% endif %}>{{ sico(sid) }}<span>{{ s.label }}</span>{% if b %}<em class="ss-work" aria-label="작업중"></em>{% endif %}</a>
                 {% endfor %}
-                {% set floor_on = (office_autoship or {}).get(oid, True) %}
-                <form method="post" action="{{ url_for('office_autoship', office_id=oid) }}" class="ss-auto floor-auto" data-auto data-office="{{ oid }}" data-floor-label="{{ off.floor_label }}">
-                    <input type="hidden" name="on" value="{{ '0' if floor_on else '1' }}">
-                    <button type="submit" class="f3-toggle{% if floor_on %} on{% endif %}" title="{{ off.floor_label }} 사이트 전부 · PR·리뷰·머지·배포"><span></span>{{ off.floor_label }} 자동 진행 {{ '켬' if floor_on else '끔' }}</button>
-                </form>
                 {% set mail = (office_partners_mail or {}).get(oid) %}
                 {% if mail %}
                 <div class="floor-mail" data-office="{{ oid }}">
