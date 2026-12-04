@@ -1,6 +1,7 @@
 """HQ 자가 점검 (2026-11-25): HQ가 사람 없이도 멈추지 않고, 같은 실패에 토큰을 태우지 않게.
 
-1. 루프 생존: 실행 큐·자동 진행 루프는 매 바퀴 beat()를 남긴다. 10분 넘게 소식이 없으면 새로 띄운다.
+1. 루프 생존: 실행 큐·자동 진행 루프는 매 바퀴 beat()를 남긴다. 10분 넘게 소식이 없을 때 스레드가 죽었으면
+   새로 띄우고, 살아서 기다리는 중이면 겹쳐 띄우지 않고 어디서 기다리는지 한 번 알린다(12/4).
    (11/24 밤: 루프가 아예 시작되지 않아 아무 일도 안 돌던 사고)
 2. 같은 실패 반복 차단: 같은 사이트·같은 일이 같은 이유로 24시간 안에 3번 실패하면 6시간 동안
    그 일을 맡기지 않는다(거부는 Claude를 부르기 전이라 토큰을 안 씀). 그 일이 한 번 성공하면 풀린다.
@@ -71,14 +72,49 @@ def beat(name: str) -> None:
     _BEATS[name] = time.time()
 
 
-def _revive_loops() -> list[str]:
-    out = []
+_STUCK_SEEN: set[str] = set()
+
+
+def _alive(name: str) -> threading.Thread | None:
+    """The loop's thread if it still runs (first start or a revival)."""
+    for t in threading.enumerate():
+        if t.is_alive() and t.name in (name, f"{name}-revived"):
+            return t
+    return None
+
+
+def _where(t: threading.Thread) -> str:
+    """Top of the stuck thread's stack: which call it is waiting in."""
+    import sys
+    import traceback
+    frame = sys._current_frames().get(t.ident or -1)
+    if frame is None:
+        return ""
+    lines = traceback.format_stack(frame)[-4:]
+    print(f"watchdog: {t.name} stuck at\n" + "".join(lines), flush=True)
+    last = traceback.extract_stack(frame)[-1]
+    return f"{Path(last.filename).name}:{last.lineno} {last.name}"
+
+
+def _revive_loops() -> tuple[list[str], list[str]]:
+    """(started, stuck). A dead loop is started again. A loop that is alive but silent is NOT
+    started twice (2026-12-04: revivals stacked up to dozens of parallel loops → the same PR merged
+    twice, git index.lock clashes, gh time-outs); it is reported once with where it waits."""
+    started, stuck = [], []
     for name, loop in list(_LOOPS.items()):
-        if time.time() - _BEATS.get(name, 0) > STALE_SEC:
+        if time.time() - _BEATS.get(name, 0) <= STALE_SEC:
+            _STUCK_SEEN.discard(name)
+            continue
+        t = _alive(name)
+        if t is None:
             _BEATS[name] = time.time()
             threading.Thread(target=loop, name=f"{name}-revived", daemon=True).start()
-            out.append(name)
-    return out
+            started.append(name)
+        elif name not in _STUCK_SEEN:
+            _STUCK_SEEN.add(name)
+            where = _where(t)
+            stuck.append(f"{name} ({where})" if where else name)
+    return started, stuck
 
 
 # ---------- 2. repeated failures ----------
@@ -174,14 +210,34 @@ def _loop() -> None:
     time.sleep(CHECK_SEC)
     while True:
         try:
-            revived = _revive_loops()
-            if revived:
+            revived, stuck = _revive_loops()
+            if revived or stuck:
                 from app import office
-                office.append_event(who="HQ 점검", dept="시스템", state="wait", site="",
-                                    text=f"멈춘 루프를 다시 띄웠어요 ({', '.join(revived)})")
+                if revived:
+                    office.append_event(who="HQ 점검", dept="시스템", state="wait", site="",
+                                        text=f"꺼진 루프를 다시 띄웠어요 ({', '.join(revived)})")
+                if stuck:
+                    office.append_event(who="HQ 점검", dept="시스템", state="wait", site="",
+                                        text=f"루프가 10분 넘게 한 곳에서 기다리는 중 · 겹쳐 띄우지 않아요 ({', '.join(stuck)})")
         except Exception as exc:  # noqa: BLE001
             print(f"watchdog: {exc}")
         time.sleep(CHECK_SEC)
+
+
+def raise_open_file_limit(want: int = 8192) -> int:
+    """HQ runs under launchd, whose default soft limit is 256 open files. With many git/gh/claude
+    subprocesses at once that ran out (12/3–12/4: 「Too many open files」 in autoship, seo_guard,
+    snapshot). Raise the soft limit up to the hard limit. Returns the new soft limit."""
+    try:
+        import resource
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        target = want if hard == resource.RLIM_INFINITY else min(want, hard)
+        if soft != resource.RLIM_INFINITY and soft < target:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (target, hard))
+        return resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+    except (ImportError, ValueError, OSError) as exc:
+        print(f"watchdog: open file limit: {exc}")
+        return -1
 
 
 def start_loop() -> None:
@@ -189,4 +245,8 @@ def start_loop() -> None:
     if _STARTED:
         return
     _STARTED = True
+    import os
+    os.environ.setdefault("GRPC_ENABLE_FORK_SUPPORT", "false")   # GA4 client: no fork-handler spam on every subprocess
+    os.environ.setdefault("GRPC_VERBOSITY", "ERROR")
+    print(f"watchdog: open file limit {raise_open_file_limit()}", flush=True)
     threading.Thread(target=_loop, name="watchdog", daemon=True).start()

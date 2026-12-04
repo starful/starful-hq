@@ -91,3 +91,10 @@ def _llm_claude_stub():
 
     llm_stub.capture = {}
     yield
+
+
+@pytest.fixture(autouse=True)
+def _events_in_tmp(tmp_path, monkeypatch):
+    """Tests never write HQ's real 지금·이벤트 log (12/3: a test run on the Mac left okpy 「못 했어요」 lines there)."""
+    from app import office
+    monkeypatch.setattr(office, "EVENTS_PATH", tmp_path / "office_events.jsonl")
