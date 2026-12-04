@@ -224,9 +224,29 @@ def _loop() -> None:
         time.sleep(CHECK_SEC)
 
 
+def raise_open_file_limit(want: int = 8192) -> int:
+    """HQ runs under launchd, whose default soft limit is 256 open files. With many git/gh/claude
+    subprocesses at once that ran out (12/3–12/4: 「Too many open files」 in autoship, seo_guard,
+    snapshot). Raise the soft limit up to the hard limit. Returns the new soft limit."""
+    try:
+        import resource
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        target = want if hard == resource.RLIM_INFINITY else min(want, hard)
+        if soft != resource.RLIM_INFINITY and soft < target:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (target, hard))
+        return resource.getrlimit(resource.RLIMIT_NOFILE)[0]
+    except (ImportError, ValueError, OSError) as exc:
+        print(f"watchdog: open file limit: {exc}")
+        return -1
+
+
 def start_loop() -> None:
     global _STARTED
     if _STARTED:
         return
     _STARTED = True
+    import os
+    os.environ.setdefault("GRPC_ENABLE_FORK_SUPPORT", "false")   # GA4 client: no fork-handler spam on every subprocess
+    os.environ.setdefault("GRPC_VERBOSITY", "ERROR")
+    print(f"watchdog: open file limit {raise_open_file_limit()}", flush=True)
     threading.Thread(target=_loop, name="watchdog", daemon=True).start()

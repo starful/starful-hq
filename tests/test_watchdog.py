@@ -86,3 +86,13 @@ def test_a_slow_loop_is_not_started_twice(monkeypatch):
     gate.set()
     watchdog._LOOPS.pop("t-slow", None)
     watchdog._STUCK_SEEN.discard("t-slow")
+
+
+def test_open_file_limit_is_raised():
+    import resource
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    try:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (min(256, hard), hard))
+        assert watchdog.raise_open_file_limit(1024) >= min(1024, hard)
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
