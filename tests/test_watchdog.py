@@ -56,12 +56,33 @@ def test_blocked_start_is_refused_without_running(tmp_path, monkeypatch):
     assert jobs.request_result()["code"] == "repeat"
 
 
-def test_silent_loop_is_restarted(monkeypatch):
+def test_a_dead_loop_is_restarted(monkeypatch):
     ran = []
     watchdog.register("t-loop", lambda: ran.append(1))
     watchdog._BEATS["t-loop"] = time.time() - watchdog.STALE_SEC - 5
-    assert watchdog._revive_loops() == ["t-loop"]
+    assert watchdog._revive_loops() == (["t-loop"], [])
     time.sleep(0.2)
     assert ran == [1]
-    assert watchdog._revive_loops() == []   # just revived: fresh beat
+    assert watchdog._revive_loops() == ([], [])   # just revived: fresh beat
     watchdog._LOOPS.pop("t-loop", None)
+
+
+def test_a_slow_loop_is_not_started_twice(monkeypatch):
+    import threading
+    gate = threading.Event()
+    starts = []
+
+    def loop():
+        starts.append(1)
+        gate.wait(5)
+
+    threading.Thread(target=loop, name="t-slow", daemon=True).start()
+    watchdog.register("t-slow", loop)
+    watchdog._BEATS["t-slow"] = time.time() - watchdog.STALE_SEC - 5
+    started, stuck = watchdog._revive_loops()
+    assert started == [] and stuck and stuck[0].startswith("t-slow")
+    assert watchdog._revive_loops() == ([], [])   # reported once, not every check
+    assert starts == [1]                           # still the one thread
+    gate.set()
+    watchdog._LOOPS.pop("t-slow", None)
+    watchdog._STUCK_SEEN.discard("t-slow")
