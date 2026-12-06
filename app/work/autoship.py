@@ -6,7 +6,7 @@ working on that site (so a batch of writers ends up in one PR):
   uncommitted changes, no open PR          → 기획팀 PR 만들기 (issue_pr; the owner's own WIP still blocks it)
   open PR, not reviewed                    → 개발팀 리뷰 (review_and_merge; merges by itself when it passes)
   open PR, reviewed OK, not merged         → 개발팀 머지
-  open PR, review asks for fixes           → 마케팀 / 개발팀 고치기 (up to workers.MAX_FIX_ROUNDS, then it stops for a person)
+  open PR, review asks for fixes           → 마케팀 / 개발팀 고치기 (up to workers.MAX_FIX_ROUNDS, then the archive)
   merged, not deployed                     → 개발팀 배포
   deployed                                 → 현황 「올렸어요 · 시각」(확인 버튼 없음)
 
@@ -218,19 +218,38 @@ def _next_step() -> str | None:
         if flow.get("merge_conflict"):
             archive.reject_pr("머지 충돌 · main과 겹쳐서 머지하지 못했어요")
             return None
-        if flow.get("reviewed") and not flow.get("verdict_ok") and not workers.AUTO_FIX_REVIEW:
-            # the review (or the merge guard) turned it down: keep it in the archive, move on
-            blockers = " / ".join(str(x) for x in (flow.get("seo_blockers") or []))
+        if flow.get("reviewed") and not flow.get("verdict_ok"):
+            from app.work import seo_guard
+            raw = [str(x) for x in (flow.get("seo_blockers") or [])]
+            # A freeze sentence stays only while the site is still frozen. An old one must not close a later PR.
+            if raw and not seo_guard.frozen(site.id):
+                live = [b for b in raw if "콘텐츠 변경 동결" not in b]
+                if live != raw:
+                    office.write_flow(seo_blockers=live or None)
+                    raw = live
+            blockers = " / ".join(raw)
             required = " / ".join(str(x) for x in (flow.get("required") or []))
-            archive.reject_pr(("머지 검사: " + blockers) if blockers else ("리뷰 반려: " + (required or "고칠 게 있어요")))
-            return None
+            rounds = int(flow.get("review_round") or 0)
+            # Safety check, two failed fix rounds, or a fix the agent cannot do: archive and move on.
+            # A first 필수 is a fix round, not a rejection (2026-12-05).
+            if blockers or rounds >= workers.MAX_FIX_ROUNDS or flow.get("needs_person"):
+                why = ("머지 검사: " + blockers) if blockers else ("리뷰 반려: " + (required or "고칠 게 있어요"))
+                # 2026-12-06: when the review names the files, take only those out and let the rest merge
+                if not blockers and archive.drop_files_from_pr([str(x) for x in (flow.get("required") or [])], why):
+                    return None
+                archive.reject_pr(why)
+                return None
         if not flow.get("reviewed"):
             return jobs.start_task("review", f"PR #{flow['pr'].get('number')} 리뷰 시작 (자동)", workers.review_and_merge)
         if flow.get("verdict_ok"):
             return jobs.start_task("review", f"PR #{flow['pr'].get('number')} 머지 시작 (자동)", workers.review_and_merge, True)
         if not workers.AUTO_FIX_REVIEW or int(flow.get("review_round") or 0) >= workers.MAX_FIX_ROUNDS:
-            return None   # the review blocks it: a person decides (no automatic fix rounds)
-        who, _kind = workers.start_fix_for_review()
+            return None
+        who, kind = workers.start_fix_for_review()
+        if kind == "needs_person":
+            required = " / ".join(str(x) for x in (flow.get("required") or []))
+            archive.reject_pr("리뷰 반려: " + (required or "사람이 봐야 하는 지적"))
+            return None
         return who
     if flow.get("merged") and not flow.get("deployed"):
         # New dirty work after merge (pages built on the feat branch) must become

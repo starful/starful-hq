@@ -28,7 +28,7 @@ TOP_N = 10
 LOW_CTR_MIN_IMPRESSIONS = 50
 RECENT_DAYS = 14
 RECENT_MAX = 15          # lines per site
-_STATUS_KO = {"queued": "대기", "running": "실행 중", "done": "완료", "failed": "실패", "held": "보류"}
+_STATUS_KO = {"queued": "대기", "running": "실행 중", "done": "완료", "failed": "실패", "held": "기다림"}
 
 
 # --- 기획서 -------------------------------------------------------------------

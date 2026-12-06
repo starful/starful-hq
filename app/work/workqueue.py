@@ -191,12 +191,12 @@ def pending_tasks(site_id: str | None = None) -> dict[str, str]:
 
 
 HOLD_LABEL = {   # why a row is held, in a few words (2026-11-23: was always 「PR 머지 후」)
-    "held": "보류 중 (PR 머지 후)",
-    "person": "보류 · 사람 확인 필요",
-    "frozen": "보류 · 콘텐츠 동결 중",
-    "nobody": "보류 · 층 소등 중",
-    "restart": "보류 · 재시작으로 끊김 (지금 시작)",
-    "dirty": "보류 · 먼저 올릴 코드가 있어요 (PR 뒤 자동)",
+    "held": "기다림 (PR 머지 후)",
+    "person": "기다림 · 사람 확인 필요",
+    "frozen": "기다림 · 콘텐츠 동결 중",
+    "nobody": "기다림 · 층 소등 중",
+    "restart": "기다림 · 재시작으로 끊김 (지금 시작)",
+    "dirty": "기다림 · 먼저 올릴 코드가 있어요 (PR 뒤 자동)",
 }
 
 
@@ -288,6 +288,7 @@ def _pulse_row(x: dict[str, Any]) -> dict[str, str]:
         "status": str(x.get("status") or ""),
         "error": str(x.get("error") or "")[:160],
         "source": str(x.get("source") or ""),
+        "hold": str(x.get("hold") or ""),
     }
 
 
@@ -299,6 +300,13 @@ def line_stage(site_id: str | None = None) -> dict[str, Any]:
     from app import office
     from app.office import jobs
     sid = site_id or sites.current_id()
+    try:
+        from app.work import seo_guard
+        fz = seo_guard.frozen(sid)
+    except Exception:  # noqa: BLE001
+        fz = None
+    if fz:   # frozen: the line does not move (it used to show 「PR 단계」 forever)
+        return {"step": -1, "note": f"동결 중 ~{str(fz.get('until') or '')[5:]} · 글을 바꾸는 일은 하지 않아요", "frozen": True}
     with sites.use(sid):
         with jobs._LOCK:
             run = [j for j in jobs.JOBS.values() if j.get("running") and (j.get("site") or sites.DEFAULT_SITE) == sid
@@ -329,7 +337,7 @@ def line_stage(site_id: str | None = None) -> dict[str, Any]:
 
 
 def site_pulse(site_id: str | None = None) -> dict[str, Any]:
-    """한눈에 상태 칸: live job · 대기 · 보류 · 멈춤(좀비) · 쉼.
+    """한눈에 상태 칸: live job · 대기 · 기다림 · 멈춤(좀비) · 쉼.
     Does not clear zombies — sweep_zombies (loop/start) does that so「멈춤」이 한 번은 보이게."""
     sid = site_id or sites.current_id()
     live = _site_has_live_job(sid)
@@ -378,12 +386,36 @@ def site_pulse(site_id: str | None = None) -> dict[str, Any]:
     if queued:
         return {**base, "kind": "queued", "label": f"대기 {len(queued)}", "detail": tip or "큐에 담김"}
     if held:
-        return {**base, "kind": "held", "label": f"보류 {len(held)}", "detail": tip or "PR 머지 후"}
+        return {**base, "kind": "held", "label": f"기다림 {len(held)}", "detail": tip or "PR 머지 후"}
+    if line.get("frozen"):
+        return {**base, "kind": "held", "label": "동결", "detail": line.get("note") or ""}
     if line.get("step", -1) >= 0:
         return {**base, "kind": "bad" if line.get("bad") else "work",
                 "label": f"{LINE_STEPS[line['step']]} 단계", "detail": line.get("note") or ""}
     return {**base, "kind": "idle", "label": "", "detail": "",
             "n_running": 0, "n_queued": 0, "n_held": 0, "n_stuck": 0, "entries": []}
+
+
+def drop_meeting_row(pid: str, idx: int) -> str:
+    """Take a meeting idea out of every site's queue (waiting or held). Returns 'running' when it already runs,
+    'dropped' when a row was removed, '' when it was not in any queue."""
+    out = ""
+    for s in sites.enabled():
+        with _LOCK:
+            state = _state(s.id)
+            keep = []
+            for x in state["items"]:
+                same = x.get("source") == "meeting" and str(x.get("pid")) == str(pid) and x.get("idx") == idx
+                if same and x.get("status") == STATUS_RUNNING:
+                    return "running"
+                if same and x.get("status") in (STATUS_QUEUED, STATUS_HELD):
+                    out = "dropped"
+                    continue
+                keep.append(x)
+            if len(keep) != len(state["items"]):
+                state["items"] = keep
+                _save(state, s.id)
+    return out
 
 
 def _dedupe_key(item: dict[str, Any]) -> str:
@@ -429,7 +461,7 @@ def enqueue(item: dict[str, Any], site_id: str | None = None) -> dict[str, Any] 
             row["call"] = item["call"]
         if item.get("hold"):
             row["status"] = STATUS_HELD
-            row["error"] = str(item.get("hold_reason") or "보류")[:200]
+            row["error"] = str(item.get("hold_reason") or "기다림")[:200]
         state["items"].append(row)
         _save(state, sid)
         return row
@@ -781,7 +813,7 @@ def start_now(item_id: str, site_id: str | None = None) -> dict[str, Any]:
             _save(state, sid)
             st = STATUS_QUEUED
         if st == STATUS_HELD:
-            return {"ok": False, "msg": item.get("error") or "보류 중이에요 · PR 머지 후 자동으로 빠져요"}
+            return {"ok": False, "msg": item.get("error") or "기다리는 중이에요 · PR 머지 후 자동으로 빠져요"}
         if st != STATUS_QUEUED:
             return {"ok": False, "msg": f"시작할 수 없어요 ({st or '?'})"}
         row = dict(item)
@@ -795,7 +827,7 @@ def start_now(item_id: str, site_id: str | None = None) -> dict[str, Any]:
         after = next((x for x in list_items(sid, include_done=True) if str(x.get("id") or "") == str(item_id)), None)
         tip = ((after or {}).get("error") or why or "").strip()
         if after and after.get("status") == STATUS_HELD:
-            return {"ok": False, "msg": tip or "보류로 옮겼어요 · PR 머지 후"}
+            return {"ok": False, "msg": tip or "기다림으로 옮겼어요 · PR 머지 후"}
         if after and after.get("status") == STATUS_DONE:
             return {"ok": True, "msg": tip or "할 일이 없어 끝냈어요", "started": False}
         if after and after.get("status") == STATUS_FAILED:

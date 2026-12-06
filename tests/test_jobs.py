@@ -157,6 +157,22 @@ def test_review_splits_blocking_from_suggestions():
     assert req == [] and sug == ["숫자 통일"]
     old = workers.split_review("판정: 고칠 게 있어요\n- a\n- b")   # old free-form review: everything blocks
     assert old == (["a", "b"], [])
+    # 2026-12-03 krcampus PR #79: the reviewer wrote the 'none' as a bullet under 필수 → it was rejected
+    req, sug = workers.split_review(
+        "판정: 머지 좋아요\n\n요약: 가이드 1편 추가\n\n필수:\n- 필수: 없음\n\n제안:\n- 비교 문장 다듬기"
+    )
+    assert req == [] and sug == ["비교 문장 다듬기"]
+    # 2026-12-05 okpy PR #147: a year in seo_title is a suggestion, a broken code block still blocks
+    year = 'seo_title이 "【2024年版】"인데 date는 2025-03-21이라 연도가 어긋남'
+    req, sug = workers.split_review(
+        "판정: 머지 좋아요\n필수:\n- " + year + "\n- 코드 블록이 깨짐\n제안:\n- 빈 줄 하나"
+    )
+    assert req == ["코드 블록이 깨짐"] and year in sug and "빈 줄 하나" in sug
+    # 2026-12-05 krcampus PR #85: "search in case Workation Korea remains" is not a found error
+    guess = '지난 리뷰의 "Workation Korea"는 이번 diff에서 수정된 흔적이 없습니다. 만약 남아있다면 확인해 주세요'
+    visa = "E-1 (English teaching)으로 적었는데 영어강사 비자는 E-2다. 잘못 안내하면 사실 오류"
+    req, sug = workers.split_review("판정: 고칠 게 있어요\n필수:\n- " + guess + "\n- " + visa + "\n제안: 없음")
+    assert req == [visa] and guess in sug
 
 
 def test_required_code_routes_over_posts():
@@ -172,12 +188,17 @@ def test_required_code_routes_over_posts():
         "`output/assets/logos/042700.png`와 `output/assets/logos/128940.png` — 동일 해시"
     ])
     assert not workers._required_only_blocked(["`app/analytics.py` — HMAC"])
+    # A post path is for the marketing fix. Only logos, data, and images wait for a person (2026-12-05).
+    assert not workers._required_needs_person([
+        "app/content/guide_korean-job-search-platforms.md — E-1은 대학교수 비자"
+    ])
+    assert workers._required_needs_person(["`output/assets/logos/042700.png`와 `output/assets/logos/128940.png` — 동일 해시"])
     assert workers._looks_already_fixed("이미 c3237a1 커밋에 반영되어 있어 추가 수정이 필요하지 않았음")
 
 
 def test_failed_review_hands_fixes_on_until_the_round_limit(monkeypatch, tmp_path):
     from app.work import workers
-    monkeypatch.setattr(workers, "AUTO_FIX_REVIEW", True)   # the automatic fix loop (off by default since 2026-11-30)
+    monkeypatch.setattr(workers, "AUTO_FIX_REVIEW", True)
     monkeypatch.setattr(office, "FLOW_PATH", tmp_path / "flow.json")
     started = []
     monkeypatch.setattr(jobs, "start_task", lambda task, line, fn, *a, _from="": started.append(task) or "seoyeon")
@@ -201,7 +222,7 @@ def test_failed_review_hands_fixes_on_until_the_round_limit(monkeypatch, tmp_pat
 def test_code_required_on_mixed_pr_goes_to_dev(monkeypatch, tmp_path):
     """okcaddie: PR has posts + code, but 필수 names .py → fix_code, not marketing fix."""
     from app.work import workers
-    monkeypatch.setattr(workers, "AUTO_FIX_REVIEW", True)   # the automatic fix loop (off by default since 2026-11-30)
+    monkeypatch.setattr(workers, "AUTO_FIX_REVIEW", True)
     monkeypatch.setattr(office, "FLOW_PATH", tmp_path / "flow.json")
     started = []
     monkeypatch.setattr(jobs, "start_task", lambda task, line, fn, *a, _from="": started.append(task) or "doyoon")

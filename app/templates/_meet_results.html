@@ -29,7 +29,16 @@
         {% if proposal_day_older %}<a class="day-arrow" href="{{ url_for('site_meet', date=proposal_day_older) }}" data-track="ui:meet-day">›</a>
         {% else %}<span class="day-arrow off">›</span>{% endif %}
     </nav>
-    {% for p in p_day_meetings %}
+    {% set p_ids = p_day_meetings | map(attribute='id') | list %}
+    {% set p_sel = viewing_proposal if viewing_proposal in p_ids else (p_ids[0] if p_ids else '') %}
+    {% if p_day_meetings | length > 1 %}
+    <nav class="meet-pick" aria-label="이날 회의">
+        {% for p in p_day_meetings %}
+        <a class="day-chip{% if p.id == p_sel %} on{% endif %}" href="{{ url_for('site_meet', proposal=p.id) }}" data-track="ui:meet-pick">{{ ((p.mode_label or "전사 회의").split(" (")[0]) if p.meeting else "제안" }}<em>{{ p.at[11:16] if p.at | length >= 16 else '' }}</em></a>
+        {% endfor %}
+    </nav>
+    {% endif %}
+    {% for p in p_day_meetings if p.id == p_sel %}
     <article class="meet-card{% if p.id == viewing_proposal %} on{% endif %}" id="meet-{{ p.id }}">
         <header class="mc-head">
             <span class="mc-title">{{ ((p.mode_label or "전사 회의").split(" (")[0] ~ " 결과") if p.meeting else "제안" }}</span>
@@ -39,7 +48,7 @@
             {% if p.headline %}<p class="mc-headline">{{ p.headline }}</p>{% endif %}
             {% if p.meeting %}
             <p class="hint">{% if p.office %}{{ cur_office.name }} ({% for sid in p.sites or [] %}{{ sico(sid) }}{% endfor %}) · {% endif %}참석 {{ (p.attendees or []) | length }}명{% if p.host %} · {{ p.host }}{% endif %}{% if p.leader_note %} — “{{ p.leader_note }}”{% endif %}</p>
-            {% set pending = (p.ideas or []) | rejectattr('started') | rejectattr('excluded') | selectattr('action') | list %}
+            {% set pending = (p.ideas or []) | rejectattr('started') | rejectattr('queued') | rejectattr('excluded') | selectattr('action') | list %}
             {% set pending = pending | rejectattr('action.type', 'equalto', 'none') | list %}
             {% set n_excl = (p.ideas or []) | selectattr('excluded') | list | length %}
             {% if pending %}

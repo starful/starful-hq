@@ -27,6 +27,7 @@ from app.work import planning
 from app import sites
 from app import snapshot
 from app import tools
+from app import timing
 from app.work import workers
 
 ROOT = HQ_ROOT  # starful-hq/ (data/ · start.sh)
@@ -85,6 +86,36 @@ _OPEN_BEFORE_CONNECT = {"site_status", "site_costs_card", "site_affiliate_card"}
 @app.before_request
 def _reset_job_result():
     jobs.reset_request()
+
+
+@app.before_request
+def _timing_begin():
+    request.environ["hq.t0"] = timing.request_begin()
+
+
+@app.teardown_request
+def _timing_end(exc):
+    t0 = request.environ.get("hq.t0")
+    if t0 is None:
+        return
+    # Every request is counted in, so every request must be counted out.
+    # Image and script files are quiet unless they themselves are slow.
+    path = request.path
+    if path.startswith("/static/"):
+        timing.request_end(f"{request.method} {path}", t0, min_sec=1.0)
+    elif path.startswith("/site/"):
+        timing.request_end(f"{request.method} {path}", t0)
+    else:
+        timing.request_end(f"{request.method} {path}", t0, min_sec=0.5)
+
+
+@app.before_request
+def _glance_fragment():
+    """한눈에 refresh asks for the table only (X-Glance: 1). Skip the map, tools, and the full page."""
+    if request.method != "GET" or request.headers.get("X-Glance") != "1" or not request.path.startswith("/site/"):
+        return None
+    snap = snapshot.load_or_refresh()
+    return render_template("_glance_wrap.html", glance=_glance(snap), qboard=_queue_board())
 
 
 @app.before_request
@@ -305,7 +336,7 @@ def _site():
 
 
 def _queue_board() -> dict:
-    """한눈에 맨 위 한 줄: 동시 작업 자리(n/MAX) · 대기 · 보류 · 멈춘 큐 — 눌러서 사이트별 목록."""
+    """한눈에 맨 위 한 줄: 동시 작업 자리(n/MAX) · 대기 · 기다림 · 멈춘 큐 — 눌러서 사이트별 목록."""
     from app.work import workqueue
     staff = office.ALL_ROSTER if isinstance(getattr(office, "ALL_ROSTER", None), dict) else {}
     running = []
@@ -321,7 +352,9 @@ def _queue_board() -> dict:
     for s in sites.enabled():
         with sites.use(s.id):
             for x in workqueue.list_items(s.id, include_done=False):
-                row = {"site": s.label, "title": str(x.get("label") or x.get("task") or "")
+                row = {"site": s.label, "site_id": s.id, "id": str(x.get("id") or ""),
+                       "hold": str(x.get("hold") or ""),
+                       "title": str(x.get("label") or x.get("task") or "")
                        + (" · " + str(x.get("title"))[:60] if x.get("title") else ""),
                        "why": str(x.get("error") or "")[:120], "at": str(x.get("at") or "")[5:16]}
                 if x.get("status") == workqueue.STATUS_QUEUED:
@@ -398,13 +431,27 @@ def _ship_stage(site: dict) -> dict:
 
 def _render_site(step: str, **extra):
     from app.work import workqueue
-    pending = workqueue.pending_tasks()
-    extra.setdefault("queue_pending", pending)
-    extra.setdefault("queue_pending_label", workqueue.pending_labels())
-    snap, site = _site()
+    with timing.step(f"render {step}: queue"):
+        pending = workqueue.pending_tasks()
+        extra.setdefault("queue_pending", pending)
+        extra.setdefault("queue_pending_label", workqueue.pending_labels())
+    with timing.step(f"render {step}: site data"):
+        snap, site = _site()
     all_jobs = jobs.all_jobs()
     flow = office.read_flow()
-    return render_template(
+    with timing.step(f"render {step}: waiting"):
+        waiting = office.waiting_work(snap, flow)
+    with timing.step(f"render {step}: office map"):
+        office_map = office.build_office(snap, all_jobs, flow)  # same map as home, on every step
+    with timing.step(f"render {step}: side cards"):
+        glance = _glance(snap)
+        qboard = _queue_board()
+        next_up = _next_up()
+        cost_cached = _cost_cached()
+        affiliate_sum = affiliate.summary()
+        aff_sync_sum = affsync.summary()
+    with timing.step(f"render {step}: template"):
+        return render_template(
         "site.html",
         step=step,
         steps=STEPS,
@@ -415,8 +462,8 @@ def _render_site(step: str, **extra):
         categories=workers.categories(),
         teams=office.teams_here(),
         team_info=office.TEAM_INFO,
-        waiting=office.waiting_work(snap, flow),
-        office=office.build_office(snap, all_jobs, flow),  # same map as home, on every step
+        waiting=waiting,
+        office=office_map,  # same map as home, on every step
         tabs=TEAM_TABS,
         new_picks=sum(1 for p in (workers.read_research().get("picks") or []) if p.get("status") == "new"),
         tab=STEP_TAB.get(step, "status"),
@@ -425,13 +472,13 @@ def _render_site(step: str, **extra):
         group_busy=jobs.busy_groups(),
         task_group=office.TASK_GROUP,
         items_busy={t: jobs.busy_items(t) for t in office.ITEM_TASKS},
-        affiliate=affiliate.summary(),
-        aff_sync=affsync.summary(),
-        glance=_glance(snap),
-        qboard=_queue_board(),
+        affiliate=affiliate_sum,
+        aff_sync=aff_sync_sum,
+        glance=glance,
+        qboard=qboard,
         ship_stage=_ship_stage(site) if step == "status" else None,
-        next_up=_next_up(),
-        cost_cached=_cost_cached(),
+        next_up=next_up,
+        cost_cached=cost_cached,
         meet_on={m: meeting.running(m) for m in meeting.MODES},
         boss_on=meeting.running("boss"),
         free_team={t: [m for m in office.TEAMS[t] if not jobs.running(m)] for t in office.TEAMS},
@@ -490,6 +537,19 @@ def _meet_page_ctx() -> dict:
     day_meetings = [p for p in (planning.read(h["id"]) for h in day_hist) if p]
     if not proposal and day_meetings:
         proposal = day_meetings[0]
+    # 큐에 담겼지만 아직 시작 전인 제안도 「담김」으로 (2026-12-06: 「담기」 버튼이 그대로 남아 있었음)
+    from app.work import workqueue
+    in_queue: dict[tuple[str, int], str] = {}
+    for s in sites.enabled():
+        for x in workqueue.list_items(s.id, include_done=False):
+            if x.get("source") == "meeting" and x.get("pid") and x.get("idx") is not None:
+                in_queue[(str(x["pid"]), int(x["idx"]))] = str(x.get("status") or "")
+    label = {"queued": "담김 · 대기", "running": "진행 중", "held": "담김 · 보류"}
+    for p in day_meetings:
+        for i, idea in enumerate(p.get("ideas") or []):
+            st = in_queue.get((str(p.get("id")), i))
+            if st and not idea.get("started"):
+                idea["queued"] = label.get(st, "담김")
     day_i = days.index(day) if day in days else -1
     day_kinds: list[str] = []
     for p in day_meetings:
@@ -530,12 +590,15 @@ def partners_schools():
 @app.get("/office")
 def office_state():
     # a floor whose sites aren't connected yet (2층 before its first site): never build a snapshot for it
-    snap = snapshot.load_or_refresh() if sites.current().enabled else (snapshot.read_snapshot() or {})
+    with timing.step("office poll: snapshot", min_sec=0.5):
+        snap = snapshot.load_or_refresh() if sites.current().enabled else (snapshot.read_snapshot() or {})
     all_jobs = jobs.all_jobs()
     me = is_boss()
     if me:
         boss.heartbeat()
-    return jsonify({"jobs": all_jobs, "office": office.build_office(snap, all_jobs), "refreshed_at": snap.get("refreshed_at"),
+    with timing.step("office poll: build office", min_sec=0.5):
+        office_map = office.build_office(snap, all_jobs)
+    return jsonify({"jobs": all_jobs, "office": office_map, "refreshed_at": snap.get("refreshed_at"),
                     "boss": boss.state(me)})
 
 
@@ -622,7 +685,8 @@ def site_analytics_card():
     """
     fresh = request.args.get("fresh") == "1"
     try:
-        traffic = marketing.traffic_card(refresh=fresh, soft=not fresh)
+        with timing.step(f"analytics card (fresh={fresh})"):
+            traffic = marketing.traffic_card(refresh=fresh, soft=not fresh)
     except Exception as exc:  # noqa: BLE001 — shown on the card
         traffic = {
             "days": 28, "period": "최근 28일", "cache_hit": False,
@@ -781,7 +845,9 @@ def site_status():
             if proposal:
                 break
     from app.work import workqueue as _wq
-    return _render_site("status", tool_rows=tools.status(), proposal=proposal,
+    with timing.step("status: tools check (Claude · gh · gcloud · Gemini)"):
+        tool_rows = tools.status()
+    return _render_site("status", tool_rows=tool_rows, proposal=proposal,
                         queue_paused=False,
                         focus_opts=planning.focus_map(),
                         meeting_on=meeting.running("all"), leaders_on=meeting.running("leaders"),

@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 from datetime import datetime
 from pathlib import Path
@@ -45,21 +46,59 @@ def now_stamp() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M")
 
 
-def read_snapshot() -> dict[str, Any] | None:
-    if not SNAPSHOT_PATH.is_file():
-        return None
+class CountError(OSError):
+    """The content or image folder could not be opened. Keep the previous count."""
+
+
+class SnapshotUnreadable(OSError):
+    """home.json could not be read. Do not rebuild or overwrite it."""
+
+
+_LAST_SNAP: dict[str, Any] | None = None
+
+
+def _require_dir(path: Path) -> bool:
+    """True when path is a directory. A missing path is False.
+
+    'Too many open files' is not a missing folder: raise CountError so the caller
+    keeps the last saved count instead of writing 0.
+    """
     try:
-        data = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        mode = os.stat(path).st_mode
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise CountError(str(exc)) from exc
+    return stat.S_ISDIR(mode)
+
+
+def read_snapshot() -> dict[str, Any] | None:
+    global _LAST_SNAP
+    try:
+        text = SNAPSHOT_PATH.read_text(encoding="utf-8")
+    except FileNotFoundError:
         return None
-    return data if isinstance(data, dict) else None
+    except OSError:
+        if _LAST_SNAP is not None:
+            return _LAST_SNAP
+        raise SnapshotUnreadable(str(SNAPSHOT_PATH))
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    _LAST_SNAP = data
+    return data
 
 
 def write_snapshot(data: dict[str, Any]) -> None:
+    global _LAST_SNAP
     SNAPSHOT_PATH.parent.mkdir(parents=True, exist_ok=True)
     tmp = SNAPSHOT_PATH.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(SNAPSHOT_PATH)
+    _LAST_SNAP = data
 
 
 def sentence_for(git: dict[str, Any], search: dict[str, Any]) -> str:
@@ -263,9 +302,14 @@ def rel_of(path: Path) -> str:
 
 
 def post_files() -> list[Path]:
-    """Every post .md of the current site."""
+    """Every post .md of the current site. CountError when the folder can't be opened."""
     from app.content import contentkit
-    return contentkit.list_posts(POSTS_ROOT, sites.current().post_ext)
+    if not _require_dir(POSTS_ROOT):
+        return []
+    try:
+        return contentkit.list_posts(POSTS_ROOT, sites.current().post_ext)
+    except OSError as exc:
+        raise CountError(str(exc)) from exc
 
 
 SECTION_LABEL = {
@@ -482,10 +526,14 @@ def _image_label(name: str, post: dict[str, str]) -> str:
 
 def _images() -> dict[str, Any]:
     """Every post image, newest first, with the post that uses it, its kind and how many files share the photo."""
-    if not IMAGES_ROOT.is_dir():
+    if not _require_dir(IMAGES_ROOT):
         return {"count": 0, "files": []}
     found: list[tuple[float, Path]] = []
-    for path in IMAGES_ROOT.iterdir():
+    try:
+        names = list(IMAGES_ROOT.iterdir())
+    except OSError as exc:
+        raise CountError(str(exc)) from exc
+    for path in names:
         if not path.is_file() or path.name.startswith(".") or path.suffix.lower() not in IMAGE_EXT:
             continue
         try:
@@ -626,17 +674,37 @@ def _git_all_dirty() -> list[str] | None:
     return out
 
 
-def site_block() -> dict[str, Any]:
-    """Everything the pages show for the current site."""
-    git = _git()
-    git["owner_wip"] = owner_wip()
-    search = _search(_latest_cache())
-    content = _content()
+def site_block(previous: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Everything the pages show for the current site.
+
+    If the post or image folder can't be opened, the previous counts stay.
+    A missing folder still counts as zero.
+    """
+    from app import timing
+    prev = previous if isinstance(previous, dict) else {}
+    with timing.step("rebuild git"):
+        git = _git()
+        git["owner_wip"] = owner_wip()
+    with timing.step("rebuild search"):
+        search = _search(_latest_cache())
+    with timing.step("rebuild posts"):
+        try:
+            content = _content()
+        except CountError:
+            kept = prev.get("content")
+            content = kept if isinstance(kept, dict) else {
+                "posts": 0, "sections": {}, "translations": 0, "langs": [], "newest": [],
+            }
+    with timing.step("rebuild images"):
+        try:
+            images = _images()
+        except CountError:
+            images = prev.get("images") if isinstance(prev.get("images"), dict) else {"count": 0, "files": []}
     return {
         "sentence": sentence_for(git, search),
         "content": content,
         "search": search,
-        "images": _images(),
+        "images": images,
         "git": git,
         "ship": _last_ship(),
         "seo_last": _seo_last(),
@@ -648,7 +716,8 @@ def build_snapshot(old: dict[str, Any] | None = None) -> dict[str, Any]:
     """Refresh the current site's block (other sites keep their last one)."""
     sid = sites.current_id()
     snap = dict(old or read_snapshot() or {})
-    block = site_block()
+    prev = snap.get(sid) if isinstance(snap.get(sid), dict) else {}
+    block = site_block(prev)
     snap.update(refreshed_at=now_stamp(), account=_account())
     snap[sid] = block
     rows = {r.get("id"): r for r in snap.get("sites") or [] if isinstance(r, dict)}
@@ -659,8 +728,14 @@ def build_snapshot(old: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def refresh_snapshot() -> dict[str, Any]:
-    snap = build_snapshot()
+    from app import timing
+    t0 = timing.start()
+    try:
+        snap = build_snapshot()
+    except SnapshotUnreadable:
+        return _LAST_SNAP or {}
     write_snapshot(snap)
+    timing.log(f"snapshot rebuild {sites.current_id()}", t0)
     return snap
 
 
@@ -672,7 +747,10 @@ def site_data(snap: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def load_or_refresh() -> dict[str, Any]:
-    snap = read_snapshot()
+    try:
+        snap = read_snapshot()
+    except SnapshotUnreadable:
+        return {}
     if snap and snap.get("account") and snap.get(sites.current_id()):
         return snap
     return refresh_snapshot()

@@ -322,7 +322,7 @@ def _add(aid: str, team: str, label: str, desc: str, task: str, run: Callable, n
                     "need": need or (lambda: (True, ""))}
 
 
-_add("research", "plan", "트렌드 리서치", "트렌드로 주제 10개를 찾고 2편은 바로 써요", "research", _research,
+_add("research", "plan", "트렌드 리서치", "트렌드로 주제 10개를 찾아 추천에 넣어요 (바로 쓰지는 않아요)", "research", _research,
      lambda: (sites.current().can_research,
               "" if sites.current().can_research else "CompanyDB는 키워드 리서치 없이 회사를 추가해요"))
 _add("write", "plan", "추천 쓰기", "남은 추천을 최대 15개까지 나눠서 맡아요", "write", _write,
@@ -634,6 +634,10 @@ def proposal_exclude(pid: str, idx: int, on: bool = True) -> dict[str, Any]:
         return {"ok": False, "message": "제안을 찾지 못했어요"}
     if on and ideas[idx].get("started"):
         return {"ok": False, "message": "이미 큐에 담은 제안이에요"}
+    if on:   # 2026-12-06: excluded but still in the queue → it ran anyway. Take it out of the queue too.
+        from app.work import workqueue
+        if workqueue.drop_meeting_row(prop.get("id") or pid, idx) == "running":
+            return {"ok": False, "message": "이미 진행 중인 제안이라 뺄 수 없어요"}
     idea = dict(ideas[idx])
     if on:
         idea["excluded"] = True

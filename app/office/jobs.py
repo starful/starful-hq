@@ -132,6 +132,30 @@ def busy_items(task: str, site: str | None = None) -> dict[str, str]:
         return out
 
 
+def _review_and_record(work: "Work", task: str, began: float) -> str:
+    """After a job (2026-12-06): review its own pages before any PR (selfreview), then record which files
+    it changed so the PR takes only those (jobfiles). Never fails the job."""
+    note = ""
+    try:
+        from app.work import jobfiles, selfreview
+        repo = sites.current().repo
+        files = jobfiles.changed_since(repo, began)
+        if task in selfreview.TASKS and files:
+            try:
+                note = selfreview.run(work, files, task)
+            except Exception as sr_exc:  # noqa: BLE001 - the PR review still sees everything
+                print(f"selfreview: {sr_exc}")
+            if task in FROZEN_TASKS:
+                from app.work import seo_guard
+                seo_guard.screen_worktree(repo, since=began)   # fixed pages pass the page rules too
+            files = jobfiles.changed_since(repo, began)
+        if files:
+            jobfiles.record(files, task)
+    except Exception as exc:  # noqa: BLE001
+        print(f"job files: {exc}")
+    return note
+
+
 def start(role: str, start_line: str, target: Callable[..., str], *args: Any,
           _task: str = "", _items: list | None = None, **kwargs: Any) -> bool:
     """Run target(work, *args) in a thread. Returns False if this person is already busy.
@@ -158,6 +182,13 @@ def start(role: str, start_line: str, target: Callable[..., str], *args: Any,
         _IN_JOB.on = True
         began = time.time() - 2
         try:
+            try:   # page jobs: the site's learned rules ride along on every Claude call of this job
+                from app.work import learned, selfreview
+                if _task in selfreview.TASKS:
+                    learned.install()
+                    learned.set_for_this_job(True)
+            except Exception as lr_exc:  # noqa: BLE001
+                print(f"learned rules: {lr_exc}")
             done = target(work, *args, **kwargs) or "끝났어요"
             if _task in FROZEN_TASKS:   # a job that writes pages: check its own pages now, not at the PR
                 try:
@@ -168,6 +199,8 @@ def start(role: str, start_line: str, target: Callable[..., str], *args: Any,
                                  f"({bad[0][0].split('/')[-1]}: {bad[0][1][:80]})")
                 except Exception as sc_exc:  # noqa: BLE001
                     print(f"job-end screen: {sc_exc}")
+            if not _task.startswith("meeting"):
+                done += _review_and_record(work, _task, began)
             _set(role, running=False, line=done, state="done")
             work.event(done, state="done")
             try:
@@ -219,6 +252,11 @@ def start(role: str, start_line: str, target: Callable[..., str], *args: Any,
             except Exception as hand_exc:  # noqa: BLE001
                 print(f"handoff note failed: {hand_exc}")
         finally:
+            try:
+                from app.work import learned
+                learned.set_for_this_job(False)
+            except Exception:  # noqa: BLE001
+                pass
             refresh_snapshot()
             from app import tools as tools_mod
             claude_halted = tools_mod.claude_halt_info() is not None or tools_mod.claude_blocked()[0]

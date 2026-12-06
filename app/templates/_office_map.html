@@ -415,12 +415,16 @@
     // first paint once the floor plan is known, so the first walk already goes around walls
     Promise.race([navReady, new Promise((r) => setTimeout(r, 1500))]).then(() => paint({ office: first }));
     let tickTimer = null;
+    let tickBusy = false;
     async function tick() {
         clearTimeout(tickTimer);
+        if (tickBusy) { tickTimer = setTimeout(tick, 2500); return; }
+        tickBusy = true;
         try {
             const res = await fetch({{ url_for('office_state', s=cur_site.id) | tojson }});
-            paint(await res.json());
+            if (res.ok) paint(await res.json());
         } catch (_) {}
+        tickBusy = false;
         tickTimer = setTimeout(tick, 2500);
     }
     function tickNow() { setTimeout(tick, 300); }

@@ -694,6 +694,12 @@ def issue_pr(work, hint: str) -> str:
     issue_no = (flow.get("issue") or {}).get("number") if open_pr else None
     with work.git_turn():
         snapshot.revert_generated()   # .pyc from running tests / scripts never go into a PR
+        # Only files a job made go into the PR (2026-12-06: a visitor log DB went in and the PR was turned down)
+        from app.work import archive, jobfiles
+        stray = jobfiles.strays([f for f in (snapshot._git_all_dirty() or []) if f not in set(wip)])
+        if stray:
+            archive.shelve_paths(stray, "어떤 일도 만들지 않은 변경이라 PR에서 뺐어요 (직접 고친 거라면 되살리기)",
+                                 title=f"일과 상관없는 파일 {len(stray)}개")
         # Last stop before review tokens are spent: pages in the wrong language / with AI notes go out
         from app.work import seo_guard
         bad = seo_guard.screen_worktree(OKPY)
@@ -713,11 +719,12 @@ def issue_pr(work, hint: str) -> str:
         )
     if not result.get("ok"):
         raise RuntimeError(_ko(result.get("error")))
+    jobfiles.clear()   # those files are in the PR now
     pr = result.get("pr") or {}
     office.write_flow(
         pr=pr, issue=result.get("issue") or flow.get("issue"), branch=result.get("branch"),
         reviewed=False, verdict_ok=None, review="", merged=False, deployed=False, review_round=0, required=[], suggestions=[],
-        opened_at=snapshot.now_stamp(),
+        seo_blockers=None, opened_at=snapshot.now_stamp(),
     )
     from app.office import jobs
     # no waiting: the dev leader reviews right away and merges when nothing must be fixed
@@ -756,6 +763,12 @@ FOLLOWUPS_PATH = sites.data("followups.md")   # per site
 def _is_none(text: str) -> bool:
     """'없음', '-', '없음 (이전 지적은 모두 고쳐짐)', '없음.' — the reviewer saying there is nothing."""
     t = text.strip()
+    # 「필수: 없음」 · 「제안: 없음」 written as a bullet under the header (2026-12-03: PR #79 was rejected by this)
+    for label in ("필수", "제안"):
+        head, sep, rest = t.partition(":")
+        if sep and head.strip() == label:
+            t = rest.strip()
+            break
     return t in ("-", "") or t.startswith(("없음", "None", "none"))
 
 
@@ -799,7 +812,31 @@ def split_review(text: str) -> tuple[list[str], list[str]]:
                 cur.append(item)
     if not seen_header:
         req = [ln.strip().lstrip("-•* ").strip() for ln in (text or "").splitlines()[1:] if ln.strip().startswith(("-", "•", "*"))]
+    # A search-title year, wording note, or an unconfirmed "check if it's still there" must not block the merge.
+    wording = [item for item in req if _is_wording_nit(item) or _is_unconfirmed(item)]
+    if wording:
+        req = [item for item in req if item not in wording]
+        sug = sug + wording
     return req, sug
+
+
+def _is_wording_nit(item: str) -> bool:
+    """seo_title year and title wording do not block. A broken page, link, or secret still does."""
+    text = item.strip()
+    if any(w in text for w in ("깨짐", "깨져", "보안", "개인정보", "코드 블록", "링크가", "빌드가")):
+        return False
+    low = text.lower()
+    if "seo_title" in low or "seo_description" in low or "年版" in text:
+        return True
+    return any(w in text for w in ("제목 길이", "빈 줄", "문구 취향", "헤딩 순서"))
+
+
+def _is_unconfirmed(item: str) -> bool:
+    """'No trace of a fix, search the file in case the name remains' is not a found error."""
+    text = item.strip()
+    if any(w in text for w in ("깨짐", "깨져", "사실 오류", "잘못")):
+        return False
+    return "수정된 흔적이 없" in text or ("만약" in text and "확인" in text)
 
 
 def _save_followups(pr: dict, items: list[str], why: str) -> None:
@@ -810,10 +847,37 @@ def _save_followups(pr: dict, items: list[str], why: str) -> None:
         fh.write(f"\n## PR #{pr.get('number')} · {snapshot.now_stamp()} · {why}\n" + "".join(f"- {x}\n" for x in items))
 
 
+REVIEW_RULES = (
+    "판정 규칙:\n"
+    "- '필수'는 머지 전에 꼭 고쳐야 하는 것만: 빌드·화면이 깨짐, 깨진 마크다운·코드 블록·머리말(YAML), 틀린 사실·코드, 깨진 링크, 보안·개인정보.\n"
+    "- 제목 길이, 문구 취향, 톤, 중복 설명, 빈 줄 같은 스타일·SEO 개선은 전부 '제안'이다(머지를 막지 않는다).\n"
+    "- seo_title·seo_description의 연도 표기(年版 등)와 검색 제목 문구도 '제안'이다. 발행일(date)은 바꾸라고 하지 마라.\n"
+    "- 필수가 하나도 없으면 반드시 '판정: 머지 좋아요'.\n"
+    "- 필수·제안마다 그 파일의 전체 경로를 diff에 나온 그대로 적어라(… 같은 줄임 금지). 고치는 사람이 그 경로로 파일을 찾는다.\n"
+)
+REVIEW_FORMAT = ("형식(이대로):\n판정: 머지 좋아요 | 판정: 고칠 게 있어요\n요약: 무엇이 바뀌었는지 한 줄\n"
+                 "필수:\n- … (없으면 '필수: 없음')\n제안:\n- … (최대 4개, 없으면 '제안: 없음')\n\n")
+
+
+def review_text(diff: str, stat: str, blockers: Any = None, warnings: Any = None, again: str = "") -> str:
+    """The PR review (also used inside a job before any PR, 2026-12-06): returns the text from '판정:'."""
+    _okadmin_import()
+    from llm_claude import MODEL_HEAVY, claude_text
+    from app.work import learned
+    prompt = (
+        f"너는 실용적인 리뷰어다. 아래 {sites.current().about} 사이트 변경(글과 사이트 코드)을 한국어로 리뷰해라.\n"
+        + REVIEW_RULES + learned.prompt_block() + again + REVIEW_FORMAT
+        + f"막는 문제: {blockers or '없음'}\n경고: {warnings or '없음'}\n"
+        f"변경 요약:\n{stat}\n\n"
+        "diff (파일마다 앞부분만 잘라서 보냄 — 잘린 끝부분을 '미완성'으로 판단하지 말 것):\n"
+        f"{_diff_per_file(diff)}"
+    )
+    return _from_verdict(claude_text(prompt, timeout_sec=600, model=MODEL_HEAVY) or "")
+
+
 def review_pr(work) -> str:
     _okadmin_import()
     from github_ops import pr_review
-    from llm_claude import MODEL_HEAVY, claude_text
 
     tools.need("claude", "gh")
     flow = office.read_flow()
@@ -831,33 +895,20 @@ def review_pr(work) -> str:
     if data.get("empty"):
         raise RuntimeError("바뀐 내용이 없어서 리뷰할 게 없어요")
     work.say("PR을 읽고 판정 쓰는 중")
-    rules = (
-        "판정 규칙:\n"
-        "- '필수'는 머지 전에 꼭 고쳐야 하는 것만: 빌드·화면이 깨짐, 깨진 마크다운·코드 블록·머리말(YAML), 틀린 사실·코드, 깨진 링크, 보안·개인정보.\n"
-        "- 제목 길이, 문구 취향, 톤, 중복 설명, 빈 줄 같은 스타일·SEO 개선은 전부 '제안'이다(머지를 막지 않는다).\n"
-        "- 필수가 하나도 없으면 반드시 '판정: 머지 좋아요'.\n"
-        "- 필수·제안마다 그 파일의 전체 경로를 diff에 나온 그대로 적어라(… 같은 줄임 금지). 고치는 사람이 그 경로로 파일을 찾는다.\n"
-    )
     again = ""
     if rnd and before:
         again = ("이번은 수정 뒤 다시 보는 리뷰다. 이전 리뷰의 필수 항목이 고쳐졌는지와, 이번 수정으로 새로 깨진 것만 '필수'로 본다. "
                  "처음 보는 스타일 지적은 '제안'으로만 쓴다.\n이전 필수 항목:\n" + "".join(f"- {x}\n" for x in before))
-    prompt = (
-        f"너는 실용적인 리뷰어다. 아래 {sites.current().about} 사이트 PR(글과 사이트 코드 변경)을 한국어로 리뷰해라.\n"
-        + rules + again
-        + "형식(이대로):\n판정: 머지 좋아요 | 판정: 고칠 게 있어요\n요약: 무엇이 바뀌었는지 한 줄\n필수:\n- … (없으면 '필수: 없음')\n제안:\n- … (최대 4개, 없으면 '제안: 없음')\n\n"
-        f"막는 문제: {data.get('blockers') or '없음'}\n경고: {data.get('warnings') or '없음'}\n"
-        f"변경 요약:\n{data.get('stat')}\n\n"
-        "diff (파일마다 앞부분만 잘라서 보냄 — 잘린 끝부분을 '미완성'으로 판단하지 말 것):\n"
-        f"{_diff_per_file(str(data.get('diff') or ''))}"
-    )
-    text = claude_text(prompt, timeout_sec=600, model=MODEL_HEAVY) or ""
-    text = _from_verdict(text)
+    text = review_text(str(data.get("diff") or ""), str(data.get("stat") or ""),
+                       blockers=data.get("blockers"), warnings=data.get("warnings"), again=again)
     if not text:
         raise RuntimeError("리뷰를 쓰지 못했어요")
     required, suggestions = split_review(text)
     ok = not required and not data.get("blockers")
     pr = flow.get("pr") or data.get("pr") or {}
+    if required:   # the next job of this site should not make the same mistake
+        from app.work import learned
+        learned.learn(required, f"PR #{number} 리뷰")
     note = ""
     if not ok and rnd >= MAX_FIX_ROUNDS and not data.get("blockers"):
         # enough rounds: stop and hand it to a person. Merging with required fixes left open
@@ -867,7 +918,7 @@ def review_pr(work) -> str:
     _save_followups(pr, suggestions, "제안 (머지를 막지 않음)")
     office.write_flow(
         pr=pr if pr else None, reviewed=True, verdict_ok=ok, review=text + (f"\n\n※ {note}" if note else ""),
-        required=required, suggestions=suggestions,
+        required=required, suggestions=suggestions, seo_blockers=None,
         can_merge=bool(data.get("can_merge", True)), reviewed_at=snapshot.now_stamp(),
     )
     if note:
@@ -946,7 +997,8 @@ def merge_pr(work) -> str:
                 raise RuntimeError(err)
         # mark merged before pull: local WIP / pull failure must not leave HQ thinking the PR is open
         office.write_flow(merged=True, deployed=False, merged_at=snapshot.now_stamp(), then_common=False,
-                          merge_conflict=False, merge_conflict_detail="", merge_conflict_at="")
+                          merge_conflict=False, merge_conflict_detail="", merge_conflict_at="",
+                          seo_blockers=None)
         # Dirty pages built during the PR often block checkout — same stash path as ensure_on_main.
         if not ensure_on_main_if_idle():
             sw = _git("checkout", "main")
@@ -1045,12 +1097,26 @@ def _any_paths_in(text: str) -> list[str]:
 
 
 def _required_only_blocked(required: list[str]) -> bool:
-    """True when 필수 only names paths the fix agent is denied (output/logos, content, …)."""
+    """True when 필수 only names paths the code fix agent is denied (output/logos, content, …)."""
     paths = _any_paths_in("\n".join(required or []))
     if not paths:
         return False
     return all(
         p.startswith(_AGENT_BLOCKED_PREFIX) or any(f"/{b}" in f"/{p}" for b in _AGENT_BLOCKED_PREFIX)
+        for p in paths
+    )
+
+
+_PERSON_ONLY_PREFIX = ("output/", "data/", "app/static/images/")
+
+
+def _required_needs_person(required: list[str]) -> bool:
+    """True when every cited path is one nobody may edit. A post path goes to the marketing fix."""
+    paths = _any_paths_in("\n".join(required or []))
+    if not paths:
+        return False
+    return all(
+        p.startswith(_PERSON_ONLY_PREFIX) or any(f"/{b}" in f"/{p}" for b in _PERSON_ONLY_PREFIX)
         for p in paths
     )
 
@@ -1351,7 +1417,7 @@ def _pr_has_posts(flow: dict) -> bool:
     return any(n.strip().endswith(".md") and n.strip().startswith(root) for n in names)
 
 
-AUTO_FIX_REVIEW = False   # review → fix → review loop by itself (off since 2026-11-30)
+AUTO_FIX_REVIEW = True   # one or two fix rounds, then stop (2026-12-05: archiving on the first 필수 shipped nothing)
 
 
 def start_fix_for_review(_from: str = "") -> tuple[str | None, str]:
@@ -1362,7 +1428,7 @@ def start_fix_for_review(_from: str = "") -> tuple[str | None, str]:
 
     flow = office.read_flow()
     required = [str(x) for x in (flow.get("required") or [])]
-    if required and _required_only_blocked(required):
+    if required and _required_needs_person(required):
         # Never merge with required fixes left open: a person decides.
         _save_followups(flow.get("pr") or {}, required, "에이전트가 못 고치는 파일 · 사람 확인 필요")
         # park the PR so 자동 진행 does not hand it out again every loop
@@ -1383,8 +1449,7 @@ def review_and_merge(work, force: bool = False, review_only: bool = False) -> st
         verdict = review_pr(work)
         flow = office.read_flow()
         if not flow.get("verdict_ok"):
-            # 2026-11-30: no automatic fix rounds (they spent tokens and often made it worse).
-            # The PR waits; a person reads the review and presses 「고치기 맡기기」 or fixes it.
+            # Up to MAX_FIX_ROUNDS fix rounds, then the line stops (autoship archives after that).
             if not AUTO_FIX_REVIEW:
                 office.write_flow(needs_person=True)
                 return f"{verdict} · 머지를 멈췄어요. 리뷰를 보고 「고치기 맡기기」를 누르거나 직접 고쳐 주세요"

@@ -28,13 +28,21 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
                           capture_output=True, text=True, timeout=60)
 
 
+# Never part of a PR, in any site repo (kept in .git/info/exclude, so no site PR is needed).
+# 2026-12-06: okramen PR #84·#86 were turned down because data/visitlog.sqlite3 (visitor log DB,
+# created when the app runs locally) went into the PR.
+LOCAL_ONLY = (NAME, "data/visitlog.sqlite3", "data/visitlog.sqlite3-*", ".data/")
+
+
 def _exclude(repo: Path) -> None:
     ex = repo / ".git" / "info" / "exclude"
     try:
         ex.parent.mkdir(parents=True, exist_ok=True)
         text = ex.read_text(encoding="utf-8") if ex.exists() else ""
-        if NAME not in text.split():
-            ex.write_text(text + ("" if text.endswith("\n") or not text else "\n") + NAME + "\n", encoding="utf-8")
+        have = text.split()
+        add = [p for p in LOCAL_ONLY if p not in have]
+        if add:
+            ex.write_text(text + ("" if text.endswith("\n") or not text else "\n") + "\n".join(add) + "\n", encoding="utf-8")
     except OSError as exc:
         print(f"handoff exclude: {exc}")
 
@@ -129,6 +137,7 @@ def scan_all(reason: str = "HQ가 다시 시작됐을 때 끝나지 않은 변�
     """At HQ start: leave a note in every site repo that still has leftovers."""
     for s in sites.enabled():
         try:
+            _exclude(Path(s.repo))
             with sites.use(s.id):
                 write(reason)
         except Exception as exc:  # noqa: BLE001

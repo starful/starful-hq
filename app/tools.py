@@ -226,13 +226,18 @@ def status(refresh: bool = False) -> list[dict[str, Any]]:
     with _LOCK:
         if not refresh and _CACHE["rows"] and time.time() - _CACHE["at"] < TTL:
             return list(_CACHE["rows"])
+    from app import timing
     rows = []
+    t_all = timing.start()
     for key, name, used_by, check in CHECKS:
+        t0 = timing.start()
         try:
             info = check()
         except Exception as exc:  # noqa: BLE001
             info = {"ok": False, "detail": f"확인 실패: {str(exc)[:120]}"}
+        timing.log(f"tools check {key}", t0)
         rows.append({"id": key, "name": name, "used_by": used_by, **info})
+    timing.log("tools status (all checks, cache was empty)", t_all)
     with _LOCK:
         _CACHE.update(at=time.time(), rows=rows)
     return list(rows)
