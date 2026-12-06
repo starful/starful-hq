@@ -598,8 +598,10 @@ def office_state():
         boss.heartbeat()
     with timing.step("office poll: build office", min_sec=0.5):
         office_map = office.build_office(snap, all_jobs)
+    from app.music import activity as music_activity
+
     return jsonify({"jobs": all_jobs, "office": office_map, "refreshed_at": snap.get("refreshed_at"),
-                    "boss": boss.state(me)})
+                    "boss": boss.state(me), "music": music_activity.snapshot()})
 
 
 @app.get("/job")
@@ -1690,6 +1692,118 @@ def site_restart():
 @app.get("/healthz")
 def healthz():
     return "ok", 200
+
+
+# ---------- B1 음악실 (map hotspot → overlay; not a site) ----------
+
+app.config["MUSIC_READY"] = True   # _music_pop.html renders only once these routes are loaded
+
+
+@app.get("/music/api")
+@app.get("/music/api/<channel_id>")
+def music_api(channel_id: str = ""):
+    """JSON status for one music YouTube channel (calendar · stats · analytics)."""
+    from app import music as music_mod
+
+    if not channel_id:
+        return jsonify({"channels": music_mod.list_channels()})
+    force = request.args.get("force") in ("1", "true", "yes")
+    return jsonify(music_mod.channel_status(channel_id, force=force))
+
+
+def _music_apply_label(channel_id: str, scope: str, video_id: str) -> str:
+    from app import music as music_mod
+
+    name = next((c["name"] for c in music_mod.list_channels() if c["id"] == channel_id), channel_id)
+    if scope == "title_hooks" or scope == "title_hook":
+        what = "제목 훅 " + ("1곡" if video_id else "전체")
+    elif scope == "all":
+        what = "SEO 전체"
+    elif scope == "video":
+        what = "SEO 1곡"
+    else:
+        what = "제목 적용"
+    return f"음악실 · {name} · {what}"
+
+
+def _music_apply_run(channel_id: str, body: dict) -> tuple[dict, int]:
+    """Batch or single apply. Returns (result, http_code); the caller wraps JSON + activity line."""
+    from app import music as music_mod
+
+    scope = (body.get("scope") or "").strip()  # "video" | "all" | "title_hooks"
+    video_id = (body.get("video_id") or "").strip()
+
+    # batch: song unit or whole channel recent list
+    if scope in ("video", "all"):
+        if scope == "video" and not video_id:
+            return {"ok": False, "error": "video_id required"}, 400
+        result = music_mod.apply_seo_scope(
+            channel_id,
+            video_id=video_id if scope == "video" else None,
+        )
+        return result, (200 if result.get("ok") else 400)
+
+    # title hooks for weak performers
+    if scope in ("title_hooks", "title_hook"):
+        result = music_mod.apply_title_hooks(
+            channel_id,
+            video_id=video_id or None,
+        )
+        return result, (200 if result.get("ok") else 400)
+
+    title = body.get("title")
+    description = body.get("description")
+    tags = body.get("tags")
+    if tags is not None and not isinstance(tags, list):
+        return {"ok": False, "error": "tags must be a list"}, 400
+    result = music_mod.apply_seo_fix(
+        channel_id,
+        video_id,
+        title=title if isinstance(title, str) else None,
+        description=description if isinstance(description, str) else None,
+        tags=tags,
+    )
+    return result, (200 if result.get("ok") else 400)
+
+
+@app.route("/music/api/<channel_id>/seo/apply", methods=["POST"])
+def music_seo_apply(channel_id: str):
+    """Apply title/description/tags patch — one field, one video, or scope batch.
+
+    Shows up in 「지금 · 이벤트」 while it runs; an unexpected error comes back as JSON (500), not HTML.
+    """
+    from app.music import activity as music_activity
+
+    body = request.get_json(silent=True) or {}
+    scope = (body.get("scope") or "").strip()
+    video_id = (body.get("video_id") or "").strip()
+    label = _music_apply_label(channel_id, scope, video_id)
+    key = music_activity.begin(label)
+    try:
+        result, code = _music_apply_run(channel_id, body)
+    except Exception as exc:  # noqa: BLE001
+        app.logger.exception("music apply failed: %s %s", channel_id, scope)
+        music_activity.end(key, f"{label} · 실패: {str(exc)[:80]}", "wait")
+        return jsonify({"ok": False, "error": "음악실 적용 중 오류가 났어요. 잠시 뒤 다시 눌러 주세요."}), 500
+
+    failed = len(result.get("errors") or [])
+    if result.get("ok") or result.get("applied_count"):
+        if "applied_count" in result:
+            tail = f"적용 {int(result.get('applied_count') or 0)}곡" + (f" · 실패 {failed}" if failed else "")
+        else:
+            tail = "완료"
+        music_activity.end(key, f"{label} 끝 · {tail}", "done" if not failed else "wait")
+    else:
+        music_activity.end(key, f"{label} 실패 · {result.get('error') or '적용 없음'}"[:120], "wait")
+    return jsonify(result), code
+
+
+@app.context_processor
+def _music_globals():
+    from app.music.status import list_channels
+
+    return {"music_channels": list_channels()}
+
 
 
 # 자동 공통화·소스정리: only in the serving process (the reloader's parent only watches files).

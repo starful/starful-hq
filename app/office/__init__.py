@@ -240,8 +240,8 @@ _LAYOUT_2F = {
     "floor": "office/floor-2.svg", "front": "office/floor-front-2.svg", "nav": "office/nav-2.json",
 }
 
-# B1 Task Force (static/office/floor-b1.svg): SiteKPI 전용. 임시 사원 상주 · 작은 TF 탁자(meeting/leaders).
-# borrow 아님. (옛 Back Office borrow 코드는 is_borrowed()로 남아 있으나 기본 레이아웃은 끔.)
+# B1 Task Force (static/office/floor-b1.svg): SiteKPI 전용 · 복도 왼쪽 음악실(옛 계단·EV).
+# 임시 사원 상주 · 작은 TF 탁자(meeting/leaders). borrow 아님.
 _LAYOUT_B1 = {
     "borrow": False, "entry": {"x": 20.08, "y": 72.0},
     "hot": ({"x": 31.46, "y": 24.3}, {"x": 31.46, "y": 33.7, "face": "up"}, {"x": 18.96, "y": 41.8}),

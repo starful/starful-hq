@@ -22,6 +22,7 @@
     </form>
 </header>
 
+{% if office.floor_no is not none and office.floor_no < 0 %}{% include "_music_pop.html" %}{% endif %}
 <main class="home-grid">
     <div class="floor map-floor">
         <div class="floor-head">

@@ -2726,6 +2726,280 @@ button.sending { opacity: .6; cursor: progress; }
 .qline li.on.bad { background: #fbe1df; color: #a33a2f; }
 .qline-note { margin: 2px 0 6px; font-size: 12px; }
 .g-pulse.g-idle { opacity: .75; }
+/* B1 음악실 hotspot + overlay (2026-11-26) — hit area over SVG room */
+.music-room-hot {
+    position: absolute; z-index: 60; transform: translate(-50%, -50%);
+    border: 0; padding: 0; cursor: pointer; background: transparent;
+    font: inherit; color: inherit;
+}
+.music-room-hot .music-room-hit {
+    display: block; width: 100%; height: 100%;
+    border-radius: 6px;
+    background: transparent;
+    box-shadow: inset 0 0 0 0 rgba(255, 214, 140, 0);
+    transition: box-shadow .15s ease, background .15s ease;
+}
+.music-room-hot:hover .music-room-hit,
+.music-room-hot:focus-visible .music-room-hit {
+    background: rgba(255, 214, 140, .08);
+    box-shadow: inset 0 0 0 2px rgba(255, 214, 140, .65);
+}
+.music-room-hot:focus-visible { outline: none; }
+.sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+
+.music-pop {
+    position: fixed; inset: 0; z-index: 600;
+    background: rgba(20, 22, 30, .42);
+    /* flex-start + overlay scroll: tall panel must not clip its own header */
+    display: flex; align-items: flex-start; justify-content: center;
+    padding: 24px 16px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+}
+.music-pop[hidden] { display: none; }
+.music-box {
+    width: min(720px, 100%);
+    max-height: calc(100dvh - 48px);
+    margin: auto; /* vertical center when short enough */
+    background: #fffdf8; border-radius: 16px;
+    box-shadow: 0 22px 50px rgba(20, 22, 30, .35);
+    display: flex; flex-direction: column; overflow: hidden;
+    animation: gpop-in .14s ease-out;
+    flex: 0 0 auto;
+}
+.music-box > header {
+    display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+    padding: 12px 14px; border-bottom: 1px solid var(--rule); background: #fff;
+}
+.music-box > header b { font-size: 15px; flex-shrink: 0; }
+.music-box > header .when {
+    font-size: 12px; color: var(--quiet);
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.music-box > header .x {
+    margin-left: auto; border: 0; background: transparent; flex-shrink: 0;
+    font-size: 22px; cursor: pointer; color: var(--quiet); line-height: 1;
+}
+.music-tabs {
+    display: flex; gap: 4px; padding: 8px 10px 0; background: #fff; flex-shrink: 0;
+    border-bottom: 1px solid var(--rule); overflow-x: auto;
+}
+.music-tab {
+    border: 0; background: transparent; padding: 8px 12px; cursor: pointer;
+    font: inherit; font-size: 13px; font-weight: 700; color: var(--quiet);
+    border-bottom: 2px solid transparent; white-space: nowrap;
+}
+.music-tab.on { color: #1a2230; border-bottom-color: #c8922a; }
+.music-tab:hover { color: #1a2230; }
+.music-body {
+    padding: 12px 14px 16px; overflow: auto; display: grid; gap: 14px;
+    flex: 1 1 auto; min-height: 0;
+}
+.music-sec h3 { margin: 0 0 8px; font-size: 13px; color: #5b6275; }
+.music-stats {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px;
+}
+.music-stats > div {
+    background: #f6f3ec; border-radius: 10px; padding: 8px 10px;
+}
+.music-stats dt { font-size: 11px; color: #8a91a3; font-weight: 700; }
+.music-stats dd { margin: 2px 0 0; font-size: 16px; font-weight: 800; color: #1a2230; }
+.music-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.music-list li {
+    display: grid; grid-template-columns: auto 1fr auto; gap: 6px 8px; align-items: baseline;
+    padding: 7px 9px; border: 1px solid #ebe6dc; border-radius: 10px; background: #fff;
+    font-size: 13px;
+}
+.music-list .mk {
+    font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 999px;
+    background: #efe6d8; color: #6a5638;
+}
+.music-list i { font-style: normal; font-size: 11px; color: #8a91a3; }
+.music-list a { color: inherit; text-decoration: none; font-weight: 600; }
+.music-list a:hover { text-decoration: underline; }
+.music-links { margin: 0; font-size: 12px; color: var(--quiet); }
+.music-links a, .music-links .linkish {
+    color: #1a56c4; background: none; border: 0; padding: 0; cursor: pointer; font: inherit; font-size: 12px;
+}
+
+/* month calendar */
+.mcal { display: grid; gap: 8px; }
+.mcal-head {
+    display: grid; grid-template-columns: 36px 1fr 36px; align-items: center; gap: 8px;
+}
+.mcal-head b { text-align: center; font-size: 15px; }
+.mcal-nav {
+    width: 36px; height: 32px; border: 1px solid #ebe6dc; border-radius: 8px;
+    background: #fff; cursor: pointer; font-size: 18px; line-height: 1; color: #1a2230;
+}
+.mcal-nav:hover { border-color: #c8922a; background: #fff8ea; }
+.mcal-dow {
+    display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+    font-size: 11px; font-weight: 700; color: #8a91a3; text-align: center;
+}
+.mcal-grid {
+    display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+}
+.mcal-day {
+    min-height: 72px; border: 1px solid #efe9df; border-radius: 8px;
+    background: #fff; padding: 4px; display: flex; flex-direction: column; gap: 3px;
+}
+.mcal-day.empty { background: transparent; border-color: transparent; }
+.mcal-day.today { border-color: #c8922a; box-shadow: inset 0 0 0 1px rgba(200, 146, 42, .35); }
+.mcal-day.has { background: #fffdf8; }
+.mcal-num { font-size: 11px; font-weight: 800; color: #5b6275; padding: 0 2px; }
+.mcal-day.today .mcal-num { color: #a56b00; }
+.mcal-items { display: grid; gap: 2px; }
+.mcal-chip-a { text-decoration: none; color: inherit; display: block; }
+.mcal-chip {
+    display: grid; gap: 0; padding: 2px 4px; border-radius: 5px;
+    font-size: 10px; font-weight: 800; line-height: 1.25;
+}
+.mcal-chip em {
+    font-style: normal; font-weight: 600; font-size: 9px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mcal-chip.short { background: #efe6d8; color: #6a5638; }
+.mcal-chip.full { background: #e7eef8; color: #243f73; }
+.mcal-chip-a:hover .mcal-chip { filter: brightness(.96); }
+.mcal-foot { margin: 0; }
+@media (max-width: 640px) {
+    .mcal-day { min-height: 58px; }
+    .mcal-chip em { display: none; }
+}
+
+/* per-video views table */
+.mv-wrap { overflow-x: auto; }
+.mv-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mv-table th {
+    text-align: left; font-size: 11px; color: #8a91a3; font-weight: 700;
+    padding: 0 6px 6px; border-bottom: 1px solid #ebe6dc;
+}
+.mv-table th:last-child, .mv-table td.mv-views { text-align: right; }
+.mv-table td { padding: 7px 6px; vertical-align: middle; border-bottom: 1px solid #f3efe6; }
+.mv-rank { width: 28px; color: #8a91a3; font-weight: 700; font-variant-numeric: tabular-nums; }
+.mv-kind { width: 36px; }
+.mv-kind .mk {
+    display: inline-block; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 999px;
+}
+.mv-kind .mk.short { background: #efe6d8; color: #6a5638; }
+.mv-kind .mk.full { background: #e7eef8; color: #243f73; }
+.mv-title { min-width: 0; }
+.mv-title a {
+    display: block; color: inherit; text-decoration: none; font-weight: 600;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 42vw;
+}
+.mv-title a:hover { text-decoration: underline; }
+.mv-bar {
+    margin-top: 4px; height: 5px; border-radius: 99px; background: #efe9df; overflow: hidden;
+}
+.mv-bar i { display: block; height: 100%; background: #c8922a; border-radius: 99px; }
+.mv-views {
+    width: 72px; font-weight: 800; font-variant-numeric: tabular-nums;
+    color: #1a2230; white-space: nowrap;
+}
+
+/* 조회 · 노출 약한 영상 */
+.mpf-wrap { display: grid; gap: 8px; }
+.mpf-vid {
+  border: 1px solid #efe9df; border-radius: 10px; background: #fff; padding: 8px 10px;
+}
+.mpf-vid.warn { border-color: #e8c48a; background: #fff9ef; }
+.mpf-vid.info { border-color: #e5e8ef; background: #fafbfd; }
+.mpf-vid > header {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px;
+}
+.mpf-vid > header a {
+  color: inherit; text-decoration: none; font-weight: 700; font-size: 13px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 28vw;
+}
+.mpf-vid > header a:hover { text-decoration: underline; }
+.mpf-vid .mk {
+  display: inline-block; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 999px;
+}
+.mpf-vid .mk.short { background: #efe6d8; color: #6a5638; }
+.mpf-vid .mk.full { background: #e7eef8; color: #243f73; }
+.mpf-meta {
+  font-size: 11px; font-weight: 700; color: #8a91a3; font-variant-numeric: tabular-nums;
+}
+.mpf-studio {
+  font-size: 12px; color: #1a56c4 !important; font-weight: 600 !important;
+  margin-left: auto; text-decoration: none;
+}
+.mpf-studio + .mpf-studio { margin-left: 0; }
+.mpf-msg { margin: 0; font-size: 12px; font-weight: 700; color: #1a2230; }
+.mpf-tip { margin: 3px 0 0; font-size: 11px; color: #5b6275; }
+.mpf-sug {
+  margin-top: 6px; display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap;
+}
+.mpf-sug code {
+  flex: 1; min-width: 0; font-size: 11px; background: #f4f1ea; padding: 4px 6px;
+  border-radius: 6px; white-space: pre-wrap; word-break: break-word; color: #3a4150;
+}
+
+/* SEO · 고칠 영상 */
+.mse-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.mse-top h3 { margin: 0; }
+.mse-badge {
+  font-style: normal; font-size: 11px; font-weight: 800;
+  background: #f3e0c0; color: #8a5a00; padding: 2px 7px; border-radius: 999px;
+  margin-left: 6px; vertical-align: middle;
+}
+.mse-all, .mse-song {
+  font-size: 12px; font-weight: 700; padding: 5px 12px;
+  border-radius: 8px; border: 1px solid #c8922a; background: #fff8ea; color: #8a5a00;
+  cursor: pointer; white-space: nowrap;
+}
+.mse-all:hover, .mse-song:hover { background: #f5e6c8; }
+.mse-all:disabled, .mse-song:disabled { opacity: .5; cursor: default; }
+.mse-status { min-height: 1.2em; color: #8a5a00; font-weight: 600; }
+.mse-wrap { display: grid; gap: 10px; }
+.mse-vid {
+  border: 1px solid #efe9df; border-radius: 10px; background: #fffdf8; padding: 8px 10px;
+}
+.mse-vid > header {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px;
+}
+.mse-vid > header a {
+  color: inherit; text-decoration: none; font-weight: 700; font-size: 13px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 28vw;
+}
+.mse-vid > header a:hover { text-decoration: underline; }
+.mse-vid .mk {
+  display: inline-block; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 999px;
+}
+.mse-vid .mk.short { background: #efe6d8; color: #6a5638; }
+.mse-vid .mk.full { background: #e7eef8; color: #243f73; }
+.mse-views { font-size: 12px; font-weight: 700; color: #8a91a3; font-variant-numeric: tabular-nums; }
+.mse-song { margin-left: auto; padding: 4px 10px; font-size: 11px; }
+.mse-studio { font-size: 12px; color: #1a56c4 !important; font-weight: 600 !important; }
+.mse-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.mse-item {
+  font-size: 12px; padding: 6px 8px; border-radius: 8px; background: #fff; border: 1px solid #f0ebe1;
+}
+.mse-item.warn { border-color: #e8c48a; background: #fff9ef; }
+.mse-item.info { border-color: #e5e8ef; }
+.mse-msg { display: block; color: #1a2230; font-weight: 600; }
+.mse-sug {
+  margin-top: 5px; display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap;
+}
+.mse-sug code {
+  flex: 1; min-width: 0; font-size: 11px; background: #f4f1ea; padding: 4px 6px;
+  border-radius: 6px; white-space: pre-wrap; word-break: break-word; color: #3a4150;
+}
+.mse-apply {
+  flex-shrink: 0; font-size: 11px; font-weight: 700; padding: 4px 10px;
+  border-radius: 7px; border: 1px solid #c8922a; background: #fff8ea; color: #8a5a00;
+  cursor: pointer;
+}
+.mse-apply:hover { background: #f5e6c8; }
+.mse-apply:disabled { opacity: .5; cursor: default; }
+
+body.music-pop-open { overflow: hidden; }
 
 /* 회의 결과가 오른쪽으로 잘리던 것 (2026-12-06): 줄바꿈 없는 날짜 칩이 grid 칸을 넓혀 패널 밖으로 밀어냄.
    칸을 패널 폭에 묶고, 날짜 칩은 칸 안에서 가로 스크롤, 긴 글은 줄바꿈. */

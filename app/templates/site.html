@@ -81,6 +81,7 @@
         <div class="not-connected"><b>{{ cur_office.floor_label }} {{ cur_office.name }} · {{ cur_site.label }}</b> 아직 연결 전이에요.
             {{ cur_office.floor_label }} 사람들은 사이트가 연결되면 바로 일을 시작해요. 그 전까지는 일을 맡길 수 없어요.</div>
         {% endif %}
+{% if cur_office.floor < 0 %}{% include "_music_pop.html" %}{% endif %}
 <main class="work">
     <section class="work-map">
         {% with here=("search" if step == "polish" else step), focus_role="", focus_label="" %}
@@ -1575,6 +1576,29 @@
         });
         addEventListener("scroll", () => { if (on) place(on); }, true);
     })();
+    // 음악실 적용(제목 훅·SEO)이 도는 동안·끝난 뒤 잠시: 지금 · 이벤트에 한 줄 (폴링으로 갱신, 자동 리로드 없음)
+    function renderMusicLines(list, items) {
+        if (!list) return;
+        const keep = new Set(items.map((m) => "music-" + m.id));
+        list.querySelectorAll("li.music-job").forEach((li) => {
+            if (!keep.has(li.dataset.role)) li.remove();
+        });
+        items.forEach((m) => {
+            const key = "music-" + m.id;
+            let li = list.querySelector(`li[data-role="${key}"]`);
+            if (!li) {
+                li = document.createElement("li");
+                li.className = "music-job";
+                li.dataset.role = key;
+                li.innerHTML = `<span class="face" aria-hidden="true">🎵</span><b>음악실</b><span data-text></span>`;
+                list.insertBefore(li, list.firstChild);
+            }
+            li.className = "music-job state-" + (m.running ? "work" : (m.state || "done"));
+            const text = li.querySelector("[data-text]");
+            text.textContent = m.line || "";
+            text.title = m.line || "";
+        });
+    }
     document.addEventListener("office:update", (ev) => {
         const office = (ev.detail || {}).office || {};
         const mini = document.getElementById("mini-feed");
@@ -1595,6 +1619,7 @@
                 return `<li class="state-${escFeed(row.state)}${other}"${tip}><span class="when">${escFeed(when)}</span>${siteHtml}${whoHtml}<span class="feed-text">${escFeed(text)}</span></li>`;
             }).join("") || `<li class="hint">아직 없어요.</li>`;
         }
+        renderMusicLines(list, (ev.detail || {}).music || []);
         const all = (ev.detail || {}).jobs;
         if (!all || !list) return;
         let finished = false;
