@@ -46,8 +46,26 @@ def test_one_switch_only(monkeypatch, tmp_path):
     assert tools.line_stopped() == ""
 
 
-def test_a_turned_down_pr_goes_to_the_archive_and_the_line_moves_on(monkeypatch, tmp_path):
+def test_a_first_review_fail_starts_a_fix_instead_of_the_archive(monkeypatch, tmp_path):
     flow = {"pr": {"number": 9}, "reviewed": True, "verdict_ok": False, "required": ["오타"]}
+    monkeypatch.setattr(office, "read_flow", lambda: dict(flow))
+    monkeypatch.setattr(autoship, "_site_busy", lambda sid: [])
+    monkeypatch.setattr(workers, "sync_merged_pr_from_github", lambda: None)
+    monkeypatch.setattr(workers, "ensure_on_main_if_idle", lambda: False)
+    monkeypatch.setattr(workers, "_pr_has_posts", lambda f: True)
+    monkeypatch.setattr(tools, "claude_blocked", lambda: (False, ""))
+    monkeypatch.setattr(autoship, "enabled", lambda *a, **k: True)
+    got = []
+    monkeypatch.setattr(archive, "reject_pr", lambda reason: got.append(reason) or "id1")
+    started = []
+    monkeypatch.setattr(jobs, "start_task", lambda *a, **k: started.append(a[0]) or "x")
+    autoship.next_step()
+    assert not got and started == ["fix"]
+
+
+def test_a_review_that_still_fails_after_two_rounds_goes_to_the_archive(monkeypatch, tmp_path):
+    flow = {"pr": {"number": 9}, "reviewed": True, "verdict_ok": False, "required": ["오타"],
+            "review_round": workers.MAX_FIX_ROUNDS}
     monkeypatch.setattr(office, "read_flow", lambda: dict(flow))
     monkeypatch.setattr(autoship, "_site_busy", lambda sid: [])
     monkeypatch.setattr(workers, "sync_merged_pr_from_github", lambda: None)

@@ -38,7 +38,10 @@ def test_steps_in_order(monkeypatch, tmp_path):
         assert s[-1][0] == "review" and s[-1][1][-1] is True        # passed → merge
         s = _setup(monkeypatch, tmp_path, {"pr": {"number": 7}, "reviewed": True, "verdict_ok": False, "review_round": 1})
         autoship.next_step()
-        assert s[-1][0] == "reject"                                  # turned down → archive, the line moves on
+        assert s[-1][0] == "fix"                                     # still inside the two fix rounds
+        s = _setup(monkeypatch, tmp_path, {"pr": {"number": 7}, "reviewed": True, "verdict_ok": False, "review_round": 2})
+        autoship.next_step()
+        assert s[-1][0] == "reject"                                  # two rounds used → archive, the line moves on
         s = _setup(monkeypatch, tmp_path, {"pr": {"number": 7}, "merged": True, "deployed": False})
         autoship.next_step()
         assert s[-1][0] == "deploy"                                  # merged → deploy
@@ -57,6 +60,25 @@ def test_waits_and_stops(monkeypatch, tmp_path):
         monkeypatch.setattr(tools, "line_stopped", lambda: "전체 멈춤 중")
         assert autoship.next_step() is None and not s                # 전체 멈춤: nothing starts
         assert not autoship.enabled()
+
+
+def test_a_dead_freeze_sentence_does_not_archive(monkeypatch, tmp_path):
+    from app.work import seo_guard
+    flow = {
+        "pr": {"number": 93}, "reviewed": True, "verdict_ok": False, "review_round": 0,
+        "required": ["주거 시작 시점이 서로 다름"],
+        "seo_blockers": ["이 사이트는 2026-12-22까지 콘텐츠 변경 동결이에요 (노출 급락 감지 2026-11-22)"],
+    }
+    with sites.use("okpy"):
+        s = _setup(monkeypatch, tmp_path, flow)
+        monkeypatch.setattr(seo_guard, "frozen", lambda site_id=None: None)
+        monkeypatch.setattr(office, "write_flow", lambda **k: None)
+        autoship.next_step()
+        assert s[-1][0] == "fix"
+        s = _setup(monkeypatch, tmp_path, flow)
+        monkeypatch.setattr(seo_guard, "frozen", lambda site_id=None: {"until": "2026-12-22"})
+        autoship.next_step()
+        assert s[-1][0] == "reject" and "동결" in s[-1][1]
 
 
 def test_merge_conflict_goes_to_the_archive(monkeypatch, tmp_path):

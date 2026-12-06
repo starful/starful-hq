@@ -17,6 +17,7 @@
                     <div class="idea-run">
                         {% set can_run = act.type in ("write", "feature", "search", "polish", "analyze") and (act.type != "write" or cur_site.can_write) %}
                         {% if x.started %}<button class="act ghost small" type="button" disabled title="{{ x.started }}">담김</button>
+                        {% elif x.queued %}<button class="act ghost small" type="button" disabled title="실행 큐에 있어요">{{ x.queued }}</button>
                         {% elif x.excluded %}
                         <span class="idea-excluded-tag">제외됨</span>
                         <form method="post" action="{{ url_for('site_meeting_exclude') }}" class="idea-ex-form">

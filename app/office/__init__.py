@@ -791,7 +791,7 @@ def build_office(
                     if task in person_holds:
                         # waiting for a person: say so and give the button (pressing it = 「확인했어요 · 다시」)
                         again = "확인했어요 · 다시 리뷰" if task == "review" else "다시 시작"
-                        occupied[person] = _seat(person, "idle", f"{queue_labels.get(task, '보류')} · {line}", task, run=again)
+                        occupied[person] = _seat(person, "idle", f"{queue_labels.get(task, '기다림')} · {line}", task, run=again)
                     elif task in in_queue:
                         occupied[person] = _seat(person, "think", queue_labels.get(task) or line, task, run="")
                     else:

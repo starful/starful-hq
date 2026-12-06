@@ -2726,3 +2726,14 @@ button.sending { opacity: .6; cursor: progress; }
 .qline li.on.bad { background: #fbe1df; color: #a33a2f; }
 .qline-note { margin: 2px 0 6px; font-size: 12px; }
 .g-pulse.g-idle { opacity: .75; }
+
+/* 회의 결과가 오른쪽으로 잘리던 것 (2026-12-06): 줄바꿈 없는 날짜 칩이 grid 칸을 넓혀 패널 밖으로 밀어냄.
+   칸을 패널 폭에 묶고, 날짜 칩은 칸 안에서 가로 스크롤, 긴 글은 줄바꿈. */
+.meet-pane, .meet-card .mc-body { grid-template-columns: minmax(0, 1fr); min-width: 0; max-width: 100%; }
+.meet-pane > *, .meet-card, .meet-card .mc-body > * { min-width: 0; }
+.meet-card, .meet-card .ideas li { overflow-wrap: anywhere; }
+.meet-pane .day-nav { min-width: 0; max-width: 100%; }
+/* 같은 날 회의가 여러 개면 하나씩 골라 보기 (2026-12-06) */
+.meet-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.meet-pick .day-chip { background: #fff; border-color: rgba(0,0,0,.08); font-size: 13px; padding: 6px 12px; }
+.meet-pick .day-chip.on { background: #243f73; }

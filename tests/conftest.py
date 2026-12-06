@@ -98,3 +98,11 @@ def _events_in_tmp(tmp_path, monkeypatch):
     """Tests never write HQ's real 지금·이벤트 log (12/3: a test run on the Mac left okpy 「못 했어요」 lines there)."""
     from app import office
     monkeypatch.setattr(office, "EVENTS_PATH", tmp_path / "office_events.jsonl")
+
+
+@pytest.fixture(autouse=True)
+def _job_files_and_rules_in_tmp(tmp_path, monkeypatch):
+    """Tests never write a site's real job file list or learned rules (data/sites/<id>/…)."""
+    from app.work import jobfiles, learned
+    monkeypatch.setattr(jobfiles, "_path", lambda site_id=None: tmp_path / "job_files.json")
+    monkeypatch.setattr(learned, "_path", lambda: tmp_path / "learned_rules.json")

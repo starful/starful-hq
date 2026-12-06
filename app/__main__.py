@@ -8,9 +8,9 @@ import threading
 import time
 from pathlib import Path
 
-# The background loops (queue · autoship · autodev · affsync) start in app.routes only when this is set:
-# it used to come from the werkzeug reloader, which HQ no longer uses (see _reload_when_idle).
-os.environ["WERKZEUG_RUN_MAIN"] = "true"
+# The background loops (queue · autoship · autodev · affsync) start in app.routes only when this is set.
+# Not WERKZEUG_RUN_MAIN: werkzeug 3.1 reads WERKZEUG_SERVER_FD when that is set and crashes without a reloader.
+os.environ["NEXT_AUTODEV"] = "1"
 
 from app.routes import app  # noqa: E402
 

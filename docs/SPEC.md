@@ -164,7 +164,7 @@ CompanyDB는 `can_research: false` · 직접 입력 없음. 기획 상세 **회�
 - 우선순위: `priority` 높은 것 먼저, 같으면 담긴 순서
 - 결과 기록(`_finish_when_idle`, 2026-11-24): 그 행이 시작한 사원(들)의 잡만 지켜봄(최대 4시간). 잘 끝나면 done · 「아직 올리지 않은 코드/열린 PR」로 멈췄으면 held(`hold: dirty`, 열린 PR 없고 코드 변경도 없으면 자동 queued) · 그 밖의 실패는 failed(회의 제안은 다시 승인 가능하게 `started` 지움). 전에는 사이트가 한가해지면 실패여도 done, 15분 지나면 진행 중이어도 done이었음
 - 회의 제안은 **자동으로 담지 않는다**(사장님 승인). 회의 결과 「승인 · 큐에 담기 (N건)」 · 제안별 「제외」/「되살리기」(`POST /site/<site>/meeting/exclude`, `idea.excluded`). 제외한 제안은 `enqueue_meeting`·`proposal_run`이 건너뜀
-- 한눈에 맨 위 `.qboard`: 「작업 n/상한 · 대기 n · 보류 n · 큐 멈춤 n곳」 → 팝업에 진행·대기·보류·멈춘 사이트 (`routes._queue_board`)
+- 한눈에 맨 위 `.qboard`: 「작업 n/상한 · 대기 n · 기다림 n · 큐 멈춤 n곳」 → 팝업에 진행·대기·기다림·멈춘 사이트 (`routes._queue_board`). 화면 말은 기다림(곧 시작하는 대기와 다름). 재시작으로 끊긴 기다림(`hold: restart`)은 맨 위 팝업과 사이트 줄 팝업에 「지금 시작」(`POST /site/<site>/queue/start`). 열린 PR을 기다리는 항목에는 버튼을 두지 않음
 - 검색 백로그 항상 켬 · 회의 액션 일괄 담기 `MAX_BATCH = 15` (`actions.py`, `routes.py`)
 
 ## 7-0. 자동으로 하지 않는 것 (2026-11-30)
@@ -172,7 +172,7 @@ CompanyDB는 `can_research: false` · 직접 입력 없음. 기획 상세 **회�
 PR 실패와 토큰 낭비를 줄이려고 끔. 사람이 버튼으로는 계속 할 수 있음.
 - autodev 자동 최적화: `autodev.ENABLED = False` (작은 PR만 하루 여러 개 만들던 것)
 - 리서치 뒤 자동 쓰기 2편: `actions._research`가 0편
-- 리뷰 지적 자동 고치기: `workers.AUTO_FIX_REVIEW = False` → 리뷰가 막으면 `needs_person` 걸고 멈춤 · 「고치기 맡기기」 버튼은 그대로
+- 리뷰 지적 자동 고치기: `workers.AUTO_FIX_REVIEW = True` (2026-12-05). 필수 항목이 있으면 바로 보관하지 않고 최대 2번 고친 뒤 다시 리뷰. 2번 후에도 남거나 에이전트가 못 고치면 그때 보관. 「고치기 맡기기」 버튼은 그대로
 - Claude 한도: 「JSON을 주지 않았어요」 같은 빈 응답일 때 사용량을 직접 확인해 한도면 halt (같은 실패 반복 방지)
 
 ## 7-0-2. 시작은 큐 하나 · 사이트당 파일 작업 하나 (2026-11-30)
@@ -200,10 +200,16 @@ HQ가 사람 없이도 멈추지 않고, 같은 실패에 토큰을 태우지 �
 
 ## 8. 자동 진행 (`autoship.py` · `workers.py`)
 
+**일 안 리뷰 (2026-12-06 · `selfreview.py` · `jobfiles.py` · `learned.py`):**
+- 일이 끝나면(쓰기·다듬기·검색·BA 일본어화·고치기) PR 전에 그 일이 바꾼 글을 PR 리뷰와 같은 기준(`workers.review_text`)으로 리뷰 → 지적이 짚은 글만 지적을 들고 고침(최대 2번) → 다시 리뷰. 그래도 남은 글만 보관함(`archive.shelve_paths`, kind `pages`)으로 빼고 나머지는 PR로
+- 각 일이 바꾼 파일을 `data/sites/<id>/job_files.json`에 남김. PR(`issue_pr`)은 이 파일만: 어떤 일도 만들지 않은 변경은 보관함으로(「일과 상관없는 파일」). PR을 만들면 목록을 비움. 첫 기록 전(배포 직후)에는 거르지 않음
+- 리뷰의 필수 지적(일 안 리뷰·PR 리뷰 모두)은 가벼운 모델이 일반 규칙 0~3개로 바꿔 `data/sites/<id>/learned_rules.json`에 쌓음(최대 30). 규칙은 일 안 리뷰·고치기·PR 리뷰 프롬프트에 들어감
+- 방문 로그 DB(`data/visitlog.sqlite3`)는 모든 사이트 저장소의 `.git/info/exclude`에(`handoff.LOCAL_ONLY`)
+
 **사이트 줄 (2026-11-30 · 이 절의 층 토글·큐 pause 설명보다 우선):**
 - 실행 큐 루프가 사이트마다 `autoship.ship_step` → `next_item` 순서로 한 줄을 끝까지 몬다: 일 → PR → 리뷰 → 머지 → 배포 → 다음 일. autoship 루프는 노출 감시·hand-off 스캔만
 - 스위치는 「전체 멈춤」 하나(`tools.set_manual_stop` · `data/hq_stop.json` · `POST /hq/stop`, 큐 팝업 버튼). 층 자동 진행 토글·사이트별 큐 pause는 없앰(`set_enabled`는 아무것도 안 함, prefs의 queue_paused는 무시). 소등 층·동결 사이트는 그대로 쉼
-- 실패: 파일 일 실패 → 그 일이 바꾼 파일만 되돌림(`seo_guard.revert_since`, 새 파일은 data/quarantine) · PR 만들기 같은 이유 3번 실패 → 변경을 보관함에(`archive.shelve_dirty`) 폴더 정리 · 리뷰 반려/머지 검사 반려/머지 충돌 → `archive.reject_pr`(PR 닫고 보관함) · 배포 실패 → watchdog가 그 사이트만 묶고 「점검 1건」 · Claude 한도 → 전체 줄 멈춤 후 풀리면 자동 재개 · HQ 재시작 → git/GitHub 상태에서 이어감
+- 실패: 파일 일 실패 → 그 일이 바꾼 파일만 되돌림(`seo_guard.revert_since`, 새 파일은 data/quarantine) · PR 만들기 같은 이유 3번 실패 → 변경을 보관함에(`archive.shelve_dirty`) 폴더 정리 · 머지 검사 반려·머지 충돌·리뷰를 2번 고쳐도 남음·에이전트가 못 고치는 지적 → `archive.reject_pr`(PR 닫고 보관함). 첫 리뷰의 필수는 보관하지 않고 고치기 · 배포 실패 → watchdog가 그 사이트만 묶고 「점검 1건」 · Claude 한도 → 전체 줄 멈춤 후 풀리면 자동 재개 · HQ 재시작 → git/GitHub 상태에서 이어감
 - 보관함: `data/archive/<site>/<id>/`(meta.json · changes.patch · files/). 한눈에 사이트 팝업 「지금 줄 · 다음에 할 일 · 보관함」, 「되살리기」(`POST /site/<site>/archive/restore`)는 자리가 비었을 때 변경을 되돌려 놓아 줄이 다시 PR로 태움
 
 - `LOOP_SEC = 180` · `KICK_DELAY = 4.0`. 꺼진 층·동결 사이트(`seo_guard.frozen`)는 스킵. 층 설정이 없으면 꺼짐(2026-11-21부터)
@@ -212,13 +218,16 @@ HQ가 사람 없이도 멈추지 않고, 같은 실패에 토큰을 태우지 �
 - changes: `issue_pr` (okadmin `github_ops.ship_prepare`)
 - pr: `review_and_merge`. 리뷰는 Claude가 「판정: / 요약 / 필수 / 제안」 줄 → `split_review`
   - `_is_none`: 「필수: 없음 (설명)」은 없음으로 · `_is_resolved_note`: 「이전 필수…해결됨」 제외
-  - 고치기 입구 `start_fix_for_review`: 코드 필수 → `devwork.fix_review`(fix_code) · 글만 → `fix_from_review`(fix)
+  - `_is_wording_nit`: seo_title·seo_description의 연도(年版)와 제목 문구·빈 줄은 필수로 적어도 제안으로 내린다(머지를 막지 않음). 깨진 코드·링크·보안은 필수로 남음
+  - `_is_unconfirmed`: 「수정된 흔적이 없다」「만약 남아있다면 확인」처럼 글에서 오류를 찾지 못한 확인 요청도 제안. 「잘못」「사실 오류」는 필수로 남음 (2026-12-05 krcampus PR #85)
+  - 고치기 입구 `start_fix_for_review`: 코드 필수 → `devwork.fix_review`(fix_code) · 글만 → `fix_from_review`(fix). 글 경로(`app/content`)는 사람이 볼 일이 아님(`_required_needs_person`은 output·data·이미지만). 코드 에이전트는 글을 여전히 못 고침(`_required_only_blocked`)
+  - `seo_blockers`는 새 PR·새 리뷰·머지 성공 때 비움. 동결 문장은 그 사이트가 아직 동결일 때만 보관 이유. 풀린 뒤의 옛 문장으로 다음 PR을 닫지 않음
   - `fix_review` / `fix_from_review` / `push_fixes`는 `ensure_pr_branch`로 PR 브랜치로 맞춘 뒤 작업(브랜치 불일치로 바로 실패하지 않음)
   - `sync_merged_pr_from_github`: GitHub에 이미 머지됐는데 `flow.merged=false`면 autoship·고치기·stage에서 동기화해 같은 실패 루프를 끊음. `pr=null`인데 `merged=false`인 낡은 flow도 정리
   - `ensure_on_main_if_idle`: 열린 PR이 없으면 로컬 HEAD를 main으로 되돌림(머지 후 feat에 남아 「main에서만 올려요」로 배포가 며칠씩 막히던 것 방지)
   - 머지 충돌: `gh pr update-branch` 한 번 시도 후 재머지. 그래도 안 되면 `flow.merge_conflict=true` · autoship 재시도 중지 · stage `stuck`(사람). 수동 머지·해결 후 플래그 해제
-  - `MAX_FIX_ROUNDS = 2` 후에도 필수가 남으면 **머지하지 않고 멈춤**(사람 확인). 남은 건 `followups.md`. 변경 없는 push도 1회로 셈
-  - 에이전트 금지 경로만 남으면 `needs_person`으로 멈춤(`review_round`를 한도로 올려 autoship이 다시 넘기지 않음). 후속으로 남기고 머지하던 경로(`merge_followup`)는 2026-11-21 폐기
+  - `MAX_FIX_ROUNDS = 2` 후에도 필수가 남으면 **머지하지 않고 보관**(`archive.reject_pr`). 변경 없는 push도 1회로 셈
+  - 에이전트 금지 경로만 남으면 `needs_person`으로 두고 그 다음 줄에서 보관(`review_round`를 한도로 올림). 후속으로 남기고 머지하던 경로(`merge_followup`)는 2026-11-21 폐기
   - `merge_pr`는 머지 전에 `seo_guard.check_branch` + 남은 필수 확인 → 막히면 `flow.seo_blockers`에 적고 실패(8-2)
   - GitHub에서 이미 머지됐으면 로컬 pull 실패와 무관하게 `flow.merged = True`
 - deploy (`workers.deploy`): `owner_wip()` 있으면 중단 · main 브랜치만(`is_production_branch`) · okadmin `start_deploy(mode="deploy-only")` + `wait_for_deploy_job(timeout=40분)` · 성공 시 `write_flow(deployed=True, deployed_at)`
@@ -274,7 +283,7 @@ HQ가 사람 없이도 멈추지 않고, 같은 실패에 토큰을 태우지 �
 - 사이트 브리핑 (`app/office/site_brief.py`, `_brief_block`): `_existing_block` 다음에 사이트마다 3개 블록. 하나라도 못 읽으면 그 블록만 빠지고, 브리핑 전체가 실패해도 회의는 그대로 진행
   - 기획서: Google Drive 동기화 폴더 `HQ_PLAN_DIR`(기본 `~/Library/CloudStorage/GoogleDrive-starful0418@gmail.com/내 드라이브/AI`)의 `<site id>/<site id> 기획서.html` (없으면 `<label>/<label> 기획서.html`). script·style·iframe(화면 설계)·nav를 빼고 블록마다 한 줄, 표는 `|`로. 사이트당 `PLAN_CHARS = 8000`자
   - 페이지별 성적: `url_stats.fetch(site_id, 30)` → 조회수 상위 10 + 노출 많고 CTR 낮은 10 (노출 `LOW_CTR_MIN_IMPRESSIONS = 50` 이상, 사이트 평균 CTR 미만, 노출 많은 순). 제목·경로·조회·클릭·노출·CTR·순위. 실패하면 생략
-  - 최근 회의 결정과 결과: `planning.history` 중 최근 `RECENT_DAYS = 14`일 회의의 이 사이트 제안 + 실행 큐(`workqueue.list_items`, `pid`·`idx`로 연결) 상태(대기·실행 중·완료·실패·보류)와 실패·보류 이유. 회의 밖 실패 항목도 포함. 사이트당 `RECENT_MAX = 15`줄
+  - 최근 회의 결정과 결과: `planning.history` 중 최근 `RECENT_DAYS = 14`일 회의의 이 사이트 제안 + 실행 큐(`workqueue.list_items`, `pid`·`idx`로 연결) 상태(대기·실행 중·완료·실패·기다림)와 실패·기다림 이유. 회의 밖 실패 항목도 포함. 사이트당 `RECENT_MAX = 15`줄
   - 프롬프트 규칙: 이미 실패했거나 「이미 있는」 이유로 막힌 제안은 다시 내지 않음 · 노출 많고 CTR 낮은 페이지는 search 후보
   - 사이트 여러 개(전사 회의)는 병렬로 읽음 (최대 4). 테스트 `tests/test_site_brief.py`
 

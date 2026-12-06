@@ -91,6 +91,79 @@ def shelve_dirty(reason: str) -> str:
     return aid
 
 
+def shelve_paths(paths: list[str], reason: str, title: str = "") -> str:
+    """Save only these changed files and put them back as they were (new ones removed). Returns the entry id.
+    Used for pages the in-job review could not fix and for stray files no job made (2026-12-06)."""
+    paths = [p for p in dict.fromkeys(paths) if p]
+    if not paths:
+        return ""
+    tracked = set(_git("ls-files", "--", *paths).stdout.split())
+    changed = [f for f in paths if f in tracked]
+    new = [f for f in paths if f not in tracked]
+    patch = _git("diff", "HEAD", "--binary", "--", *changed).stdout if changed else ""
+    aid = _save("pages", reason, patch, new, {"title": title or f"뺀 파일 {len(paths)}개"})
+    if changed:
+        _git("checkout", "HEAD", "--", *changed)
+    for rel in new:
+        try:
+            (_repo() / rel).unlink()
+        except OSError:
+            pass
+    _event(f"{title or f'파일 {len(paths)}개'}를 보관함에 두고 나머지는 그대로 가요 · {reason[:120]}")
+    return aid
+
+
+def drop_files_from_pr(required: list[str], reason: str) -> list[str]:
+    """Take only the files the review still flags out of the open PR (2026-12-06), so the rest can merge.
+    Works in a temporary worktree (the site folder and the owner's files are not touched). Returns the files
+    taken out, or [] when nothing could be singled out (then the whole PR goes to the 보관함 as before)."""
+    import tempfile
+    from app import office
+    flow = office.read_flow()
+    pr = flow.get("pr") or {}
+    branch = str(flow.get("branch") or "").strip()
+    if not branch or branch in ("main", "master") or not required:
+        return []
+    _git("fetch", "-q", "origin")
+    base = "origin/main" if _git("rev-parse", "--verify", "-q", "origin/main").returncode == 0 else "origin/master"
+    files = [f for f in _git("diff", "--name-only", f"{base}...origin/{branch}").stdout.splitlines() if f.strip()]
+    flagged = sorted({f for f in files for item in required if f in item or Path(f).name in item})
+    if not flagged or len(flagged) >= len(files):
+        return []
+    if any(not any(f in item or Path(f).name in item for f in flagged) for item in required):
+        return []   # a finding names no file: it may be about the whole PR
+    patch = _git("diff", "--binary", f"{base}...origin/{branch}", "--", *flagged).stdout
+    tmp = Path(tempfile.mkdtemp(prefix="hq-drop-"))
+    wt = tmp / "wt"
+    try:
+        if _git("worktree", "add", "-q", str(wt), f"origin/{branch}").returncode != 0:
+            return []
+
+        def g(*a):
+            return subprocess.run(["git", "-C", str(wt), *a], capture_output=True, text=True, timeout=120)
+
+        in_base = set(_git("ls-tree", "-r", "--name-only", base, "--", *flagged).stdout.split())
+        for f in flagged:
+            if f in in_base:
+                g("checkout", base, "--", f)
+            else:
+                g("rm", "-q", "--", f)
+        msg = f"HQ: 리뷰가 막은 파일 {len(flagged)}개를 이 PR에서 뺐어요 (보관함)"
+        if g("-c", "user.name=Starful HQ", "-c", "user.email=hq@starful.local", "commit", "-qm", msg).returncode != 0:
+            return []
+        if g("push", "-q", "origin", f"HEAD:{branch}").returncode != 0:
+            return []
+    finally:
+        _git("worktree", "remove", "--force", str(wt))
+        shutil.rmtree(tmp, ignore_errors=True)
+    _save("pages", reason, patch, [], {"title": f"PR #{pr.get('number')}에서 뺀 파일 {len(flagged)}개",
+                                       "pr": pr.get("number"), "from_pr": True})
+    office.write_flow(reviewed=False, verdict_ok=None, review="", required=[], needs_person=False,
+                      review_round=0, seo_blockers=None)
+    _event(f"PR #{pr.get('number')}에서 리뷰가 막은 파일 {len(flagged)}개만 보관함으로 빼고, 나머지는 다시 리뷰해요")
+    return flagged
+
+
 def reject_pr(reason: str) -> str:
     """Save the open PR's change, close the PR, go back to main. Returns the entry id."""
     from app import office
@@ -101,7 +174,8 @@ def reject_pr(reason: str) -> str:
     _git("fetch", "-q", "origin")
     base = "origin/main" if _git("rev-parse", "--verify", "-q", "origin/main").returncode == 0 else "origin/master"
     patch = _git("diff", "--binary", f"{base}...{branch}").stdout if branch and branch not in ("main", "master") else ""
-    aid = _save("rejected", reason, patch, [], {
+    dup = next((e for e in entries(limit=50) if number and e.get("pr") == number), None)
+    aid = dup["id"] if dup else _save("rejected", reason, patch, [], {
         "title": str(pr.get("title") or f"PR #{number}"), "pr": number, "pr_url": pr.get("url"),
         "review": str(flow.get("review") or "")[:4000], "branch": branch,
     })
