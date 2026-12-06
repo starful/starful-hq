@@ -86,12 +86,11 @@ def test_a_page_that_stays_wrong_is_left_out(repo, monkeypatch):
     monkeypatch.setattr(learned, "learn", lambda f, s: [])
     jobfiles.record(["app/content/a.md", "app/content/b.md"], "polish")
     note = selfreview.run(_W(), ["app/content/a.md", "app/content/b.md"], "polish")
-    assert "1편은 보관함으로" in note
+    assert "1편은 되돌렸어요" in note
     assert "Workation" not in (repo / "app" / "content" / "a.md").read_text()   # page back as it was
     assert "better" in (repo / "app" / "content" / "b.md").read_text()          # the rest goes on
     assert jobfiles.known() == {"app/content/b.md"}
-    kept = archive.entries()
-    assert kept and "Workation" in kept[0]["reason"]
+    assert archive.entries() == []   # nothing is kept (no 보관함)
 
 
 def test_learned_rules_go_into_the_review_prompt(repo, monkeypatch):
@@ -139,8 +138,8 @@ def test_flagged_files_are_taken_out_of_the_pr_and_the_rest_stays(repo, tmp_path
     left = _git(repo, "diff", "--name-only", "origin/main...origin/feat/x").stdout.split()
     assert left == ["app/content/c.md"]
     assert flow["reviewed"] is False
-    assert archive.entries()[0]["title"].startswith("PR #9에서 뺀 파일 1개")
-    # every file flagged → nothing singled out (the whole PR goes to the 보관함 as before)
+    assert archive.entries() == []
+    # every file flagged → nothing singled out (the whole PR is closed instead)
     assert archive.drop_files_from_pr(["app/content/c.md 문제"], "x") == []
 
 

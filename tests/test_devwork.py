@@ -219,8 +219,8 @@ def test_ensure_on_main_when_no_open_pr(tmp_path, monkeypatch):
     assert cur == "main"
 
 
-def test_ensure_on_main_stashes_dirty_then_switches(tmp_path, monkeypatch):
-    """After merge, leftover company pages on the feat branch must not block main."""
+def test_ensure_on_main_carries_dirty_then_switches(tmp_path, monkeypatch):
+    """After merge, leftover company pages on the feat branch ride along to main (no stash)."""
     import subprocess
 
     from app import office
@@ -249,6 +249,42 @@ def test_ensure_on_main_stashes_dirty_then_switches(tmp_path, monkeypatch):
     assert cur == "main"
     assert (repo / "tracked.txt").read_text(encoding="utf-8") == "dirty\n"
     assert (repo / "new.html").read_text(encoding="utf-8") == "<p>x</p>\n"
+    stashes = subprocess.run(["git", "stash", "list"], cwd=repo, capture_output=True, text=True).stdout
+    assert stashes == ""
+
+
+def test_ensure_on_main_never_stashes_clashing_changes(tmp_path, monkeypatch):
+    """Changes that clash with main stay on the branch untouched; nothing is stashed."""
+    import subprocess
+
+    from app import office
+
+    def git(*args):
+        subprocess.run(
+            ["git", "-c", "user.email=a@b", "-c", "user.name=a", *args],
+            cwd=repo, check=True,
+        )
+
+    repo = tmp_path / "site"
+    repo.mkdir()
+    git("init", "-q", "-b", "main")
+    (repo / "page.md").write_text("main\n", encoding="utf-8")
+    git("add", "page.md")
+    git("commit", "-qm", "init")
+    git("checkout", "-b", "feat/stale")
+    (repo / "page.md").write_text("branch\n", encoding="utf-8")
+    git("commit", "-qam", "branch edit")
+    (repo / "page.md").write_text("owner wip\n", encoding="utf-8")
+    monkeypatch.setattr(workers, "OKPY", repo)
+    monkeypatch.setattr(office, "FLOW_PATH", tmp_path / "flow.json")
+    office.write_flow(pr={"number": 32}, merged=True, deployed=False, branch="feat/stale")
+    assert workers.ensure_on_main_if_idle() is False
+    cur = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=repo,
+                         capture_output=True, text=True, check=True).stdout.strip()
+    assert cur == "feat/stale"
+    assert (repo / "page.md").read_text(encoding="utf-8") == "owner wip\n"
+    stashes = subprocess.run(["git", "stash", "list"], cwd=repo, capture_output=True, text=True).stdout
+    assert stashes == ""
 
 
 def test_sync_clears_stale_merged_false_without_pr(tmp_path, monkeypatch):

@@ -71,7 +71,7 @@ OKPy: 맡길 목록에 분석 새글 추천을 넣지 않음(`ensure_analysis_pi
 CompanyDB 대기열 `queue_picks`는 KR·US·JP 라운드로빈(JP 몰림·EDINET 동시 스캔 완화). JP 빌드는 `_JP_BUILD_LOCK`. `write_picks`는 실패 사유를 한 줄에 남기고 큐 픽을 research에 upsert.
 CompanyDB JP: `write_picks` 시작 시 `edinet_ready_tickers`로 유가증권보고서 일괄 확인 → 없는 티커는 빌드 전에 failed.
 공시 없음(EDINET 유보·DART 없음)은 `mark_skipped` → `data/universe_skip.json`에 기록하고 `drop_from_queue`로 `universe_extra`에서도 제거. 찾기·맡길 목록·분석 픽·enqueue는 skip 티커를 제외. KR 빌드는 FY2024 없으면 2023 재시도.
-머지 후 feat 브랜치에 로컬 dirty가 남으면 `ensure_on_main_if_idle`이 stash로 main 복귀(`merge_pr`도 동일). autoship은 merged+dirty면 배포 대기 대신 다음 PR(`issue`)을 먼저 탐 — 「올릴 파일 N개」와 「머지됨 · 올릴 차례」에 동시에 묶여 멈추던 순환 방지.
+머지 후 feat 브랜치에 로컬 dirty가 남으면 `ensure_on_main_if_idle`이 그대로 `checkout main`(겹치지 않는 변경은 같이 따라옴). main과 겹쳐서 checkout이 막히면 stash 없이 브랜치에 그대로 두고 stderr에 남긴다(`merge_pr`는 「로컬 main으로 못 갔어요」로 보고). stash는 쓰지 않는다(2026-12-06). autoship은 merged+dirty면 배포 대기 대신 다음 PR(`issue`)을 먼저 탐 — 「올릴 파일 N개」와 「머지됨 · 올릴 차례」에 동시에 묶여 멈추던 순환 방지.
 사장님 = 승인만(조사·입력·기술 값은 사원/에이전트 제안 후 맡기기·확인).
 CompanyDB는 `can_research: false` · 직접 입력 없음. 기획 상세 **회사 찾기 맡기기** → `queue` 잡(`find_and_queue_companies` → `enqueue_ticker`). 찾기 비율 **JP 60% · KR 20% · US 20%** (`market_quota` · `fill_market_gaps`). 말풍선은 「추가할 회사 고르는 중」(키워드 N개 문구 없음). `queue` 잡 종료 시 autoship.kick 생략(대기열 파일만 dirty라 PR 안 탐) · 페이지 추가하기(write) 뒤에 PR.
 맡길 목록 = 대기열 + 분석 → 회사 추가하기.

@@ -6,7 +6,7 @@ working on that site (so a batch of writers ends up in one PR):
   uncommitted changes, no open PR          → 기획팀 PR 만들기 (issue_pr; the owner's own WIP still blocks it)
   open PR, not reviewed                    → 개발팀 리뷰 (review_and_merge; merges by itself when it passes)
   open PR, reviewed OK, not merged         → 개발팀 머지
-  open PR, review asks for fixes           → 마케팀 / 개발팀 고치기 (up to workers.MAX_FIX_ROUNDS, then the archive)
+  open PR, review asks for fixes           → 마케팀 / 개발팀 고치기 (up to workers.MAX_FIX_ROUNDS, then the PR is closed)
   merged, not deployed                     → 개발팀 배포
   deployed                                 → 현황 「올렸어요 · 시각」(확인 버튼 없음)
 
@@ -230,7 +230,7 @@ def _next_step() -> str | None:
             blockers = " / ".join(raw)
             required = " / ".join(str(x) for x in (flow.get("required") or []))
             rounds = int(flow.get("review_round") or 0)
-            # Safety check, two failed fix rounds, or a fix the agent cannot do: archive and move on.
+            # Safety check, two failed fix rounds, or a fix the agent cannot do: close the PR and move on.
             # A first 필수 is a fix round, not a rejection (2026-12-05).
             if blockers or rounds >= workers.MAX_FIX_ROUNDS or flow.get("needs_person"):
                 why = ("머지 검사: " + blockers) if blockers else ("리뷰 반려: " + (required or "고칠 게 있어요"))

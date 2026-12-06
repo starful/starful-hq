@@ -98,21 +98,21 @@ def test_pr_creation_failing_three_times_shelves_the_change(monkeypatch, tmp_pat
     assert watchdog.blocked(sites.current_id(), "issue") is None
 
 
-def test_shelve_and_restore_round_trip(monkeypatch, tmp_path):
+def test_shelve_reverts_only_job_files_and_keeps_nothing(monkeypatch, tmp_path):
+    """No 보관함 (2026-12-06): the line's own files go back, anything else stays, nothing is saved."""
+    from app.work import jobfiles
     r = _repo(tmp_path)
     _site_repo(monkeypatch, r)
     monkeypatch.setattr(office, "append_event", lambda **k: None)
-    monkeypatch.setattr(jobs, "site_slot", lambda site_id=None: "")
     (r / "app" / "content" / "a.md").write_text("---\ntitle: A\n---\nbody A changed\n", encoding="utf-8")
-    (r / "app" / "content" / "b.md").write_text("---\ntitle: B\n---\nnew\n", encoding="utf-8")
-    aid = archive.shelve_dirty("테스트")
-    assert aid and _git(r, "status", "--porcelain").stdout.strip() == ""      # folder is clean
-    assert archive.entries()[0]["id"] == aid
-    out = archive.restore(aid)
-    assert out["ok"]
-    assert "changed" in (r / "app" / "content" / "a.md").read_text(encoding="utf-8")
-    assert (r / "app" / "content" / "b.md").is_file()
-    assert archive.entries() == []                                           # restored entries leave the list
+    (r / "app" / "content" / "b.md").write_text("---\ntitle: B\n---\nowner new page\n", encoding="utf-8")
+    jobfiles.record(["app/content/a.md"], "polish")
+    archive.shelve_dirty("테스트")
+    assert "changed" not in (r / "app" / "content" / "a.md").read_text(encoding="utf-8")   # job file back
+    assert (r / "app" / "content" / "b.md").read_text(encoding="utf-8").endswith("owner new page\n")  # untouched
+    assert archive.entries() == []
+    assert archive.restore("anything")["ok"] is False
+    assert not (tmp_path / "data" / "archive").exists()
 
 
 def test_a_failed_job_leaves_nothing_behind(monkeypatch, tmp_path):

@@ -695,11 +695,11 @@ def issue_pr(work, hint: str) -> str:
     with work.git_turn():
         snapshot.revert_generated()   # .pyc from running tests / scripts never go into a PR
         # Only files a job made go into the PR (2026-12-06: a visitor log DB went in and the PR was turned down)
-        from app.work import archive, jobfiles
+        from app.work import jobfiles
         stray = jobfiles.strays([f for f in (snapshot._git_all_dirty() or []) if f not in set(wip)])
-        if stray:
-            archive.shelve_paths(stray, "어떤 일도 만들지 않은 변경이라 PR에서 뺐어요 (직접 고친 거라면 되살리기)",
-                                 title=f"일과 상관없는 파일 {len(stray)}개")
+        if stray:   # maybe the owner's own edits: never revert or ship them (2026-12-06, no 보관함)
+            raise RuntimeError(f"어떤 일도 만들지 않은 변경 파일이 있어서 PR을 만들지 않았어요 ({stray[0]} 등 {len(stray)}개). "
+                               "직접 고친 거라면 커밋하거나 정리한 뒤 다시 맡겨 주세요")
         # Last stop before review tokens are spent: pages in the wrong language / with AI notes go out
         from app.work import seo_guard
         bad = seo_guard.screen_worktree(OKPY)
@@ -999,7 +999,7 @@ def merge_pr(work) -> str:
         office.write_flow(merged=True, deployed=False, merged_at=snapshot.now_stamp(), then_common=False,
                           merge_conflict=False, merge_conflict_detail="", merge_conflict_at="",
                           seo_blockers=None)
-        # Dirty pages built during the PR often block checkout — same stash path as ensure_on_main.
+        # Uncommitted pages that clash with main keep us on the branch (no stash) — reported below.
         if not ensure_on_main_if_idle():
             sw = _git("checkout", "main")
             if sw.returncode != 0:
@@ -1275,8 +1275,9 @@ def ensure_on_main_if_idle() -> bool:
     feat/ checkout), local HEAD often stays on the feature branch and every
     deploy fails with 「main에서만 올려요」 for days. Returns True if switched.
 
-    Dirty local files (company pages built while the PR was open) often block
-    checkout — stash them, switch, pull, then pop so we do not stay stuck.
+    Uncommitted local changes ride along with ``git checkout`` when they do not
+    clash with main. When they do clash, stop and leave everything as it is:
+    never stash (stashes pile up as forgotten work; 2026-12-06 사장님 지시).
     """
     flow = office.read_flow()
     if flow.get("pr") and not flow.get("merged"):
@@ -1285,46 +1286,17 @@ def ensure_on_main_if_idle() -> bool:
     if cur in ("main", "master", "HEAD", ""):
         return False
 
-    def _checkout_prod():
-        """Try main then master. Return (ok_proc_or_last_fail, combined_err_text)."""
-        errs: list[str] = []
-        sw = _git("checkout", "main")
-        errs.append(_ko(sw.stderr) + " " + _ko(sw.stdout))
-        if sw.returncode == 0:
-            return sw, " ".join(errs)
-        sw2 = _git("checkout", "master")
-        errs.append(_ko(sw2.stderr) + " " + _ko(sw2.stdout))
-        return sw2, " ".join(errs)
-
-    sw, err_blob = _checkout_prod()
-    stashed = False
+    sw = _git("checkout", "main")
     if sw.returncode != 0:
-        err = err_blob.lower()
-        blocked = any(
-            s in err
-            for s in (
-                "local changes",
-                "would be overwritten",
-                "commit your changes",
-                "please commit",
-                "untracked working tree",
+        sw2 = _git("checkout", "master")
+        if sw2.returncode != 0:
+            detail = (_ko(sw.stderr) or _ko(sw2.stderr) or "").strip()
+            print(
+                f"ensure_on_main_if_idle: {cur}에 커밋 안 된 변경이 main과 겹쳐서 그대로 뒀어요 · {detail[:200]}",
+                file=sys.stderr,
             )
-        )
-        if blocked:
-            stash = _git("stash", "push", "-u", "-m", "hq: switch to main after merge")
-            if stash.returncode == 0 and "No local changes to save" not in (stash.stdout or ""):
-                stashed = True
-                sw, err_blob = _checkout_prod()
-        if sw.returncode != 0:
-            if stashed:
-                _git("stash", "pop")
-            print(f"ensure_on_main_if_idle: {_ko(sw.stderr) or err_blob.strip()}", file=sys.stderr)
             return False
     _git("pull", "--ff-only")
-    if stashed:
-        pop = _git("stash", "pop")
-        if pop.returncode != 0:
-            print(f"ensure_on_main_if_idle stash pop: {_ko(pop.stderr)}", file=sys.stderr)
     return True
 
 

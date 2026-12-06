@@ -1,13 +1,13 @@
 """Review inside the job, before any PR (2026-12-06).
 
-Before: job → PR → review. A mistake was found only at the end, the whole PR went to the 보관함, and the
+Before: job → PR → review. A mistake was found only at the end, the whole PR was turned down, and the
 worker never heard why, so the next try made it again. Now the same review runs on the job's own pages
 as soon as the job ends:
 
 1. review the pages the job changed (same rules as the PR review + the site's learned rules)
 2. each blocking finding names its file → that page is fixed with the finding in hand (at most ROUNDS)
 3. the fixed pages are reviewed again
-4. a page that still fails is left out (보관함, with what is still wrong); the rest goes on to the PR
+4. a page that still fails is reverted (with what is still wrong noted); the rest goes on to the PR
 
 Findings become the site's learned rules (learned.py), so the next job is told up front.
 Pages only (content .md); code jobs keep their own checks (site tests) for now.
@@ -147,5 +147,5 @@ def run(work: Any, files: list[str], task: str) -> str:
         jobfiles.forget(left)
     note = f" · 스스로 리뷰: 지적 {len(required)}개, {len(fixed - set(left))}편 고침"
     if left:
-        note += f", {len(left)}편은 보관함으로 (남은 지적: {todo[left[0]][0][:80]})"
+        note += f", {len(left)}편은 되돌렸어요 (남은 지적: {todo[left[0]][0][:80]})"
     return note

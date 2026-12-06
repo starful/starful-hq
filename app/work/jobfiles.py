@@ -2,7 +2,7 @@
 
 A PR used to take every change in the site folder, so files no job meant to ship went along
 (okramen PR #84·#86: the visitor log DB). Now each file job records the files it changed, and the
-PR takes only those. Anything else that is dirty is a stray: it goes to the 보관함, never into a PR.
+PR takes only those. Anything else that is dirty is a stray: it is left alone, and no PR opens until a person deals with it.
 
 Per site: data/sites/<id>/job_files.json  {"files": {path: {"task", "at"}}}
 Until the first job records here (rollout), nothing is treated as a stray.
