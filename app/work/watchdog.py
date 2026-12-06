@@ -96,6 +96,16 @@ def _where(t: threading.Thread) -> str:
     return f"{Path(last.filename).name}:{last.lineno} {last.name}"
 
 
+def _sleeping(t: threading.Thread) -> bool:
+    """True when the loop thread is in its time.sleep between rounds (not stuck)."""
+    import linecache
+    import sys
+    frame = sys._current_frames().get(t.ident or -1)
+    if frame is None:
+        return False
+    return "time.sleep(" in linecache.getline(frame.f_code.co_filename, frame.f_lineno)
+
+
 def _revive_loops() -> tuple[list[str], list[str]]:
     """(started, stuck). A dead loop is started again. A loop that is alive but silent is NOT
     started twice (2026-12-04: revivals stacked up to dozens of parallel loops → the same PR merged
@@ -111,6 +121,8 @@ def _revive_loops() -> tuple[list[str], list[str]]:
             threading.Thread(target=loop, name=f"{name}-revived", daemon=True).start()
             started.append(name)
         elif name not in _STUCK_SEEN:
+            if _sleeping(t):   # between rounds (e.g. the Mac just woke up): it beats on its next round
+                continue
             _STUCK_SEEN.add(name)
             where = _where(t)
             stuck.append(f"{name} ({where})" if where else name)
