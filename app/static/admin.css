@@ -3008,6 +3008,6 @@ body.music-pop-open { overflow: hidden; }
 .meet-card, .meet-card .ideas li { overflow-wrap: anywhere; }
 .meet-pane .day-nav { min-width: 0; max-width: 100%; }
 /* 같은 날 회의가 여러 개면 하나씩 골라 보기 (2026-12-06) */
-.meet-pick { display: flex; flex-wrap: wrap; gap: 6px; }
-.meet-pick .day-chip { background: #fff; border-color: rgba(0,0,0,.08); font-size: 13px; padding: 6px 12px; }
-.meet-pick .day-chip.on { background: #243f73; }
+.meet-which { display: flex; flex-wrap: wrap; gap: 6px; }
+.meet-which .day-chip { background: #fff; border-color: rgba(0,0,0,.08); font-size: 13px; padding: 6px 12px; }
+.meet-which .day-chip.on { background: #243f73; }

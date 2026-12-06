@@ -96,3 +96,20 @@ def test_open_file_limit_is_raised():
         assert watchdog.raise_open_file_limit(1024) >= min(1024, hard)
     finally:
         resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+def test_a_loop_asleep_between_rounds_is_not_reported():
+    import threading
+    gate = threading.Event()
+
+    def loop():
+        gate.wait(0.01)
+        time.sleep(2)
+
+    t = threading.Thread(target=loop, name="t-sleepy", daemon=True)
+    t.start()
+    time.sleep(0.2)
+    watchdog.register("t-sleepy", loop)
+    watchdog._BEATS["t-sleepy"] = time.time() - watchdog.STALE_SEC - 5
+    assert watchdog._revive_loops() == ([], [])
+    watchdog._LOOPS.pop("t-sleepy", None)
