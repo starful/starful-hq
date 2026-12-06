@@ -32,7 +32,7 @@
     {% set p_ids = p_day_meetings | map(attribute='id') | list %}
     {% set p_sel = viewing_proposal if viewing_proposal in p_ids else (p_ids[0] if p_ids else '') %}
     {% if p_day_meetings | length > 1 %}
-    <nav class="meet-pick" aria-label="이날 회의">
+    <nav class="meet-which" aria-label="이날 회의">
         {% for p in p_day_meetings %}
         <a class="day-chip{% if p.id == p_sel %} on{% endif %}" href="{{ url_for('site_meet', proposal=p.id) }}" data-track="ui:meet-pick">{{ ((p.mode_label or "전사 회의").split(" (")[0]) if p.meeting else "제안" }}<em>{{ p.at[11:16] if p.at | length >= 16 else '' }}</em></a>
         {% endfor %}
