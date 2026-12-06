@@ -11,7 +11,7 @@
 <p class="office-vac-note" id="office-vac-note" role="status" hidden></p>
 {% endif %}
 <div class="office-map{% if office.floor %} has-floor{% endif %} floor-{{ office.floor_no or 1 }}{% if office.hours_notice %} off-hours{% endif %}{% if office.lights_off %} lights-off{% endif %}" id="office-map" data-focus="{{ focus_role or '' }}" data-focus-label="{{ focus_label or '' }}">
-    {% if office.floor %}<img class="floor-img" src="{{ url_for('static', filename=office.floor) }}" alt="" aria-hidden="true">{% endif %}
+    {% if office.floor %}<img class="floor-img" src="{{ url_for('static', filename=office.floor) }}{% if office.floor_no is not none and office.floor_no < 0 %}?v=music1{% endif %}" alt="" aria-hidden="true">{% endif %}
     {% if office.floor_front %}<img class="floor-front" src="{{ url_for('static', filename=office.floor_front) }}" alt="" aria-hidden="true">{% endif %}
     {% if office.lights_off %}<div class="lights-off-veil" role="status"><span>🌙 {{ office.lights_off }}</span></div>{% endif %}
     <div class="map-wall" aria-hidden="true"><span class="window"></span><span class="window"></span><span class="window"></span><span class="window"></span></div>
@@ -37,6 +37,15 @@
     </div>
     {% endfor %}
     {% if office.floor_label %}<span class="floor-badge f{{ office.floor_no }}" aria-hidden="true">{{ office.floor_label }}</span>{% endif %}
+    {% if office.floor_no is not none and office.floor_no < 0 %}
+    {# hit area over SVG music room: x=282..902 y=1288..1740 of 2400×2000 #}
+    <button type="button" class="music-room-hot" id="music-room-hot"
+            style="left:24.7%;top:75.7%;width:25.8%;height:22.6%" title="음악실 · YouTube 현황"
+            data-track="ui:music-room" aria-haspopup="dialog" aria-controls="music-pop">
+        <span class="music-room-hit" aria-hidden="true"></span>
+        <span class="music-room-label sr-only">음악실</span>
+    </button>
+    {% endif %}
     {% for person in office.roster %}
     <div class="walker tone-{{ person.tone }} at-lounge" data-role="{{ person.id }}" style="left:{{ person.lounge.x }}%;top:{{ person.lounge.y }}%">
         <div class="bubble" hidden></div>

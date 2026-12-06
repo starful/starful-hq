@@ -1,0 +1,25 @@
+{% if music_ready is defined and music_ready or (config is defined and config.get('MUSIC_READY')) %}{# B1 음악실 — large overlay status board (not a site). #}
+<div class="music-pop" id="music-pop" hidden role="dialog" aria-modal="true" aria-label="음악실">
+  <div class="music-box">
+    <header>
+      <b>🎵 음악실</b>
+      <span class="when" id="music-pop-meta">Absorb · TEION · GlowRoom · 동화놀이터</span>
+      <button type="button" class="x" id="music-pop-x" aria-label="닫기">×</button>
+    </header>
+    <div class="music-tabs" role="tablist" aria-label="채널">
+      {% for c in music_channels %}
+      <button type="button" class="music-tab{% if loop.first %} on{% endif %}" role="tab"
+              data-music-ch="{{ c.id }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ c.name }}</button>
+      {% endfor %}
+    </div>
+    <div class="music-body" id="music-pop-body">
+      <p class="hint">채널을 고르면 불러와요.</p>
+    </div>
+  </div>
+</div>
+<script>
+window.MUSIC_API = {{ url_for('music_api') | tojson }};
+window.MUSIC_CHANNELS = {{ music_channels | tojson }};
+</script>
+<script src="{{ url_for('static', filename='music.js') }}?v=9"></script>
+{% endif %}
