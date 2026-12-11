@@ -395,7 +395,8 @@ def site_slot(site_id: str | None = None) -> str:
     sid = site_id or sites.current_id()
     with _LOCK:
         for j in JOBS.values():
-            if j.get("running") and (j.get("site") or sites.DEFAULT_SITE) == sid and j.get("task") in FILE_TASKS:
+            if j.get("running") and (j.get("site") or sites.DEFAULT_SITE) == sid and (
+                    j.get("task") in FILE_TASKS or str(j.get("task") or "").startswith("playbook")):
                 return f"{office.staff_by_role(j.get('kind') or '')['name'] if j.get('kind') else '누군가'}이(가) 이 사이트 파일 작업 중이에요 · 끝나고 PR이 나간 뒤 다음 일"
     flow = office.read_flow()
     pr = flow.get("pr") or {}

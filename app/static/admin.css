@@ -3011,3 +3011,19 @@ body.music-pop-open { overflow: hidden; }
 .meet-which { display: flex; flex-wrap: wrap; gap: 6px; }
 .meet-which .day-chip { background: #fff; border-color: rgba(0,0,0,.08); font-size: 13px; padding: 6px 12px; }
 .meet-which .day-chip.on { background: #243f73; }
+
+/* 플레이북 카드 (2026-12-11) */
+.pb-card { background: #fff; border: 1px solid rgba(0,0,0,.07); border-radius: 14px; padding: 14px 16px; margin: 0 0 14px; display: grid; gap: 8px; }
+.pb-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
+.pb-head b { font-size: 15px; color: #243f73; }
+.pb-head span, .pb-what { font-size: 12.5px; color: #6b7280; margin: 0; }
+.pb-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.pb-form select { font-size: 14px; padding: 4px 6px; }
+.pb-card h4 { margin: 6px 0 0; font-size: 13px; }
+.pb-runs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pb-runs li { border: 1px solid rgba(0,0,0,.06); border-left: 4px solid #2e8b57; border-radius: 0; padding: 8px 10px; font-size: 13px; }
+.pb-runs li.bad { border-left-color: #c0392b; }
+.pb-runs p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.pb-run-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.pb-run-top i { margin-left: auto; font-style: normal; color: #6b7280; font-size: 12px; }
+.pb-err { color: #a33a2f; }
