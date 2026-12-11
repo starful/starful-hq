@@ -146,7 +146,7 @@ CompanyDB는 `can_research: false` · 직접 입력 없음. 기획 상세 **회�
   - `CONTENT_TASKS = (research, write, images)` → kit의 `can_write` 필요
 - B1 Task Force: `_LAYOUT_B1` (`borrow: False`, TF 탁자 meeting/leaders/meet3, 핫데스크 3, plates에 plan 포함) · sitekpi 전용. 옛 borrow 헬퍼(`is_borrowed` · `_build_borrowed` · `BORROW_TEAM`)는 플래그용으로 유지. 테스트 `tests/test_b1.py`
 - 「현황」`ss-actions` **이용자 보기** (SiteKPI는 **이용자 · 설문 보기**). 요약 블록 없음 · 클릭 시 `GET /site/<site>/users?days=7|30|90[&fresh=1]` (`/sitekpi-users` 별칭). `app/site_users.py`:
-  - SiteKPI → `sitekpi_users` (visitlog+설문)
+  - SiteKPI → `sitekpi_users` (visitlog+설문) · SiteKPI v0.8+ API의 `sources`(어디서 왔나: UTM → 다른 사이트 → 직접) · `story`(보드를 어디까지 읽었나) · `feedback`(메모·의견)이 있으면 세 카드 줄을 더 그림(없으면 안 그림)
   - `hq.visitlog: true` (okpy 외 9곳 live · krcare 포함) → `visitlog_users`가 `https://{domain}/hq/api/users` Bearer(HMAC `visitlog-hq-api-v1:{site}` from Secret `VISITLOG_SECRET`) · 방문자 표→오른쪽 흐름(설문 없음)
   - 그 외 → `ga4_users` (GA4 요약 폴백)
   - 「URL별 숫자」 탭: `GET /site/<site>/urls?days=7|30|90[&fresh=1]` → `_url_stats.html`. `app/url_stats.py`가 GA4 `fetch_ga4_pages`(조회·사용자·세션) + GSC `fetch_gsc_pages`(클릭·노출·CTR·순위, 노출 상위 500 URL)를 경로(쿼리·끝 `/` 제외)로 합침. 첫 열은 GA4 `pageTitle`(사이트 이름 꼬리 뺌, 없으면 경로) 한 줄 말줄임. 조회수순 최대 500행 · 열 머리 정렬 · 캐시 5분. 테스트 `tests/test_url_stats.py`

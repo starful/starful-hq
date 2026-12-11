@@ -70,6 +70,16 @@ def fetch(days: int = 7, fresh: bool = False) -> dict[str, Any]:
     for f in data.get("funnel") or []:  # bar widths vs the first step
         top = max((x.get("n") or 0) for x in data["funnel"]) or 1
         f["w"] = round((f.get("n") or 0) / top * 100)
+    for key in ("sources", "story"):  # 어디서 왔나 · 보드를 어디까지 읽었나 (SiteKPI v0.8+, absent on older API)
+        rows = data.get(key) or []
+        top = max([r.get("n") or 0 for r in rows] or [1]) or 1
+        for r in rows:
+            r["w"] = round((r.get("n") or 0) / top * 100)
+    secs = (data.get("feedback") or {}).get("by_section") or []
+    top = max([(r.get("up") or 0) + (r.get("down") or 0) + (r.get("notes") or 0) for r in secs] or [1]) or 1
+    for r in secs:
+        r["n"] = (r.get("up") or 0) + (r.get("down") or 0) + (r.get("notes") or 0)
+        r["w"] = round(r["n"] / top * 100)
     for q in data.get("survey") or []:
         top = max([r.get("n") or 0 for r in q.get("rows") or []] or [1]) or 1
         for r in q.get("rows") or []:

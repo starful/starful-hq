@@ -69,6 +69,33 @@
                 </section>
                 {% endif %}
             </div>
+            {% if u.sources or u.story or u.feedback %}
+            {#- SiteKPI API extras: sources (UTM / referrer), story (story_reach), feedback (メモ・ご意見) -#}
+            <div class="sku-row">
+                {% if u.sources %}
+                <section class="sku-card" aria-labelledby="su-src">
+                    <h3 id="su-src">어디서 왔나 <small>첫 페이지의 UTM → 다른 사이트 → 직접 · 방문자 수</small></h3>
+                    {% for r in u.sources %}<div class="sku-bar sm"><span>{{ r.label }}</span><i aria-hidden="true"><s style="width: {{ r.w }}%"></s></i><b>{{ r.n }}</b></div>{% endfor %}
+                </section>
+                {% endif %}
+                {% if u.story %}
+                <section class="sku-card" aria-labelledby="su-story">
+                    <h3 id="su-story">보드를 어디까지 읽었나 <small>보드를 본 사람 중 그 장까지 내려간 비율</small></h3>
+                    {% for r in u.story %}<div class="sku-bar sm"><span>{{ r.label }}</span><i aria-hidden="true"><s style="width: {{ r.w }}%"></s></i><b>{{ r.pct }}</b></div>{% endfor %}
+                </section>
+                {% endif %}
+                {% if u.feedback and u.feedback.total %}
+                <section class="sku-card" aria-labelledby="su-fb">
+                    {%- set fb = u.feedback %}
+                    <h3 id="su-fb">메모 · 의견 <small>{{ fb.total }}건 · 👍 {{ fb.up }} · 👎 {{ fb.down }}</small></h3>
+                    {% for r in (fb.by_section or [])[:6] %}<div class="sku-bar sm"><span>{{ r.name }}</span><i aria-hidden="true"><s style="width: {{ r.w }}%"></s></i><b title="👍 {{ r.up }} · 👎 {{ r.down }} · 메모 {{ r.notes }}">{{ r.n }}</b></div>{% endfor %}
+                    <div class="sku-wish"><b>최근 메모</b>
+                        {% for n in (fb.notes or [])[:8] %}<p>{% if n.vote == 'up' %}👍 {% elif n.vote == 'down' %}👎 {% endif %}{{ n.text }} <small>· {{ n.screen }}{% if n.section %} · {{ n.section }}{% endif %} · {{ n.at }}</small></p>{% else %}<p class="hint">아직 없어요.</p>{% endfor %}
+                    </div>
+                </section>
+                {% endif %}
+            </div>
+            {% endif %}
             {% if u.kind == 'ga4' %}
             <div class="sku-row">
                 <section class="sku-card wide" aria-labelledby="su-pages">
