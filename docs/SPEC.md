@@ -198,6 +198,12 @@ HQ가 사람 없이도 멈추지 않고, 같은 실패에 토큰을 태우지 �
 - 한눈에 맨 위 줄 끝 「점검 정상」/「점검 n건」 → 팝업 맨 위 「HQ 점검」 목록 (`watchdog.status()`)
 - `__main__`이 `WERKZEUG_RUN_MAIN=true`를 직접 넣어 백그라운드 루프가 리로더 없이도 시작됨(#25 뒤 루프가 안 돌던 사고)
 
+## 플레이북 (2026-12-11 · `app/work/playbook.py`)
+
+한 번 실행이 한 가지 일을 처음부터 배포까지 맡는다. 회의·큐·팀 넘김 없이: 자리 확인 → main 받기 → 브랜치 → 일 → 기계 검사 → 체크리스트 리뷰(페이지만 보는 별도 Claude) → 통과한 것만 커밋 → PR → 머지 → 배포 → `data/sites/<id>/playbooks.json`에 기록. 리뷰어가 답하지 않으면 올리지 않는다.
+- CompanyDB 「회사 추가」(담당 Sakura · 리뷰 Seoyeon): 대기열 회사마다 `cdbcontent.add_company` → `machine_check`(길이·매출·금액·오류 문구·영어) → `review`(영어·빈 칸·숫자 앞뒤·Takeaway) → 통과: 커밋 / 불통과: 되돌림 / 공시 없음: 제외 목록(universe_skip)·대기열에서 뺌. 기획 탭 맨 위 카드에서 실행·최근 결과
+- 실행 중에는 `jobs.site_slot`이 그 사이트를 바쁨으로 본다(task `playbook:*`)
+
 ## 8. 자동 진행 (`autoship.py` · `workers.py`)
 
 **일 안 리뷰 (2026-12-06 · `selfreview.py` · `jobfiles.py` · `learned.py`):**

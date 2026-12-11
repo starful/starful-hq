@@ -439,6 +439,12 @@ def _render_site(step: str, **extra):
         snap, site = _site()
     all_jobs = jobs.all_jobs()
     flow = office.read_flow()
+    if step == "write":   # 플레이북 카드 (2026-12-11)
+        from app.work import playbook
+        pbs = playbook.for_site()
+        if pbs:
+            extra.setdefault("playbooks", pbs)
+            extra.setdefault("playbook_runs", playbook.history())
     with timing.step(f"render {step}: waiting"):
         waiting = office.waiting_work(snap, flow)
     with timing.step(f"render {step}: office map"):
@@ -1103,6 +1109,18 @@ def site_write():
         pick_groups=workers.pick_groups_for_write(research),
         ba_ja_pending=workers.ba_ja_pending(),
     )
+
+
+@app.post("/site/<site>/playbook/run")
+def site_playbook_run():
+    """플레이북 하나를 처음부터 배포까지 (2026-12-11)."""
+    from app.work import playbook
+    try:
+        n = int(request.form.get("n") or 0) or None
+    except ValueError:
+        n = None
+    ok, msg = playbook.start((request.form.get("pb") or "").strip(), n)
+    return jsonify({"ok": ok, "msg": msg}) if _fetch() else _back("write")
 
 
 @app.post("/site/<site>/write/research")

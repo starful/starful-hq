@@ -210,6 +210,7 @@
         </div>
 
     {% elif step == "write" %}
+        {% if playbooks %}{% include "_playbooks.html" %}{% endif %}
         {% set picks = research.picks or [] %}
         {% set chips = seed_chips or {"all": [], "checked": []} %}
         {% set fresh = picks | selectattr('status', 'equalto', 'new') | list %}
