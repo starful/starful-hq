@@ -204,20 +204,31 @@ def run_companydb_add(work, n: int = 3) -> str:
             return stop("main 받기", f"main을 받지 못했어요 · {(pull.stderr or pull.stdout).strip()[:160]}")
         branch = f"pb/companydb-add-{stamp}"
         _git(repo, "checkout", "-q", "-b", branch)
-        picks = cdb.queue_picks()[: n * 3]   # extra ones fill in for companies that can't be built
-        if not picks:   # empty queue: find companies first (same 회사 찾기 as the 기획 tab), part of this run
+        found_once = False
+
+        def find_more() -> bool:
+            """Queue more companies (same 회사 찾기 as the 기획 tab), once per run. True when it ran."""
+            nonlocal found_once
+            if found_once:
+                return False
+            found_once = True
             row["stage"] = "회사 찾기"
-            work.say("대기열이 비어서 추가할 회사를 찾는 중")
+            work.say("대기열에 남은 회사가 없어서 추가할 회사를 찾는 중")
+            workers.find_and_queue_companies(work, n=max(6, n * 2))
+            _git(repo, "add", "-A", "data")
+            _git(repo, "-c", "user.name=Starful HQ", "-c", "user.email=hq@starful.local",
+                 "commit", "-qm", "Queue companies to add (HQ playbook)")
+            return True
+
+        picks = cdb.queue_picks()[: n * 3]   # extra ones fill in for companies that can't be built
+        if not picks:
             try:
-                workers.find_and_queue_companies(work, n=max(6, n * 2))
+                find_more()
             except Exception as exc:  # noqa: BLE001
                 _put_back(repo)
                 _git(repo, "checkout", "-q", "main")
                 _git(repo, "branch", "-q", "-D", branch)
                 return stop("회사 찾기", f"추가할 회사를 찾지 못했어요 · {str(exc)[:160]}")
-            _git(repo, "add", "-A", "data")
-            _git(repo, "-c", "user.name=Starful HQ", "-c", "user.email=hq@starful.local",
-                 "commit", "-qm", "Queue companies to add (HQ playbook)")
             picks = cdb.queue_picks()[: n * 3]
         if not picks:
             _git(repo, "checkout", "-q", "main")
@@ -226,12 +237,26 @@ def run_companydb_add(work, n: int = 3) -> str:
         row["stage"] = "회사 만들기"
 
         # 2. one company at a time: build → machine check → review → commit or put back
-        for i, pick in enumerate(picks, 1):
-            if len(row["added"]) >= n:
-                break
+        tried: set[str] = set()
+        i = 0
+        while len(row["added"]) < n and i < n * 4:
+            pick = next((p for p in picks if p["row"]["ticker"] not in tried), None)
+            if pick is None:   # queue used up before n pages: find more once, then stop
+                try:
+                    if not find_more():
+                        break
+                except Exception as exc:  # noqa: BLE001
+                    _put_back(repo)
+                    row["failed"].append({"company": "회사 찾기", "why": str(exc)[:180]})
+                    break
+                picks = cdb.queue_picks()[: n * 3]
+                row["stage"] = "회사 만들기"
+                continue
+            i += 1
+            tried.add(pick["row"]["ticker"])
             r = pick["row"]
             label = f"{r['market']} {r['ticker']} {r.get('name') or ''}".strip()
-            work.say(f"{i}/{len(picks)} {label} 페이지 만드는 중")
+            work.say(f"{i}번째 {label} 페이지 만드는 중")
             try:
                 res = cdb.add_company(work, r["market"], r["ticker"], r)
             except Exception as exc:  # noqa: BLE001
@@ -251,7 +276,7 @@ def run_companydb_add(work, n: int = 3) -> str:
                 continue
             page = cdb.page_path_for_ticker(str(res.get("ticker") or r["ticker"]))
             html = page.read_text(encoding="utf-8", errors="replace") if page else ""
-            work.say(f"{i}/{len(picks)} {label} 검사·리뷰 중")
+            work.say(f"{i}번째 {label} 검사·리뷰 중")
             probs = machine_check(html) if html else ["페이지 파일이 없어요"]
             if not probs:
                 try:
@@ -296,9 +321,12 @@ def run_companydb_add(work, n: int = 3) -> str:
         _git(repo, "checkout", "-q", "main")
         _git(repo, "pull", "-q", "--ff-only", "origin", "main")
         _git(repo, "branch", "-q", "-D", branch)
-        row["stage"] = "배포"
-        workers.deploy(work)
-        row.update(deployed=True, stage="끝")
+        if row["added"]:
+            row["stage"] = "배포"
+            workers.deploy(work)
+            row.update(deployed=True, stage="끝")
+        else:   # only the queue / skip list changed: nothing on the site to put live
+            row["stage"] = "끝 (대기열만 정리)"
         _record(row)
         return _summary(row)
     except RuntimeError:
@@ -333,7 +361,7 @@ def _summary(row: dict[str, Any]) -> str:
         parts.append(f"{len(row['failed'])}곳은 못 만듦")
     if row.get("pr") and row["pr"].get("number"):
         parts.append(f"PR #{row['pr']['number']}")
-    parts.append("배포까지 끝" if row.get("deployed") else "올릴 것 없음")
+    parts.append("배포까지 끝" if row.get("deployed") else ("대기열만 정리" if row.get("pr") else "올릴 것 없음"))
     return " · ".join(parts)
 
 

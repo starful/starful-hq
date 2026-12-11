@@ -79,6 +79,8 @@ def test_one_run_builds_checks_and_ships_only_what_passed(site, monkeypatch):
     monkeypatch.setattr(cdb, "mark_skipped", lambda m, t, **k: skipped.append(t) or (site / "data" / "skip.json").write_text(t))
     monkeypatch.setattr(cdb, "drop_from_queue", lambda m, t: True)
     monkeypatch.setattr(playbook, "_ask_review", lambda text, title: {k: True for k, _ in playbook.CHECKLIST})
+    finds = []
+    monkeypatch.setattr(workers, "find_and_queue_companies", lambda work, n=10: finds.append(n))
     gh_calls = []
 
     def gh(repo, *args, timeout=120):
@@ -107,6 +109,8 @@ def test_one_run_builds_checks_and_ships_only_what_passed(site, monkeypatch):
     assert not (site / "output" / "companies" / "BAD.html").exists()          # failed check → put back
     assert (site / "data" / "catalog.json").read_text() == "[]"              # half write of NOFILE put back
     assert skipped == ["NOFILE"]
+    assert finds == [6]                       # queue used up before 3 pages → looked for more once
+    assert not playbook.history()[0]["failed"]
     run = playbook.history()[0]
     assert [a["ticker"] for a in run["added"]] == ["SNOW"]
     assert run["dropped"][0]["company"].startswith("US BAD") and run["skipped"][0]["company"].startswith("US NOFILE")

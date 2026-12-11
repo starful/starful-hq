@@ -20,7 +20,7 @@
     <h4>최근 실행</h4>
     <ul class="pb-runs">
         {% for r in runs %}
-        <li class="{{ 'ok' if r.deployed or r.stage == '끝 (올릴 것 없음)' else 'bad' }}">
+        <li class="{{ 'bad' if r.error or r.failed else 'ok' }}">
             <div class="pb-run-top"><b>{{ r.at[5:] }}</b>
                 <span>{{ r.added | length }}곳 추가{% if r.dropped %} · {{ r.dropped | length }}곳 뺌{% endif %}{% if r.skipped %} · {{ r.skipped | length }}곳 제외목록{% endif %}{% if r.failed %} · {{ r.failed | length }}곳 실패{% endif %}</span>
                 {% if r.pr and r.pr.url %}<a href="{{ r.pr.url }}" target="_blank" rel="noopener">PR #{{ r.pr.number }}</a>{% endif %}
