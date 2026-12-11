@@ -164,6 +164,14 @@ def review(html: str, title: str) -> list[str]:
     return probs if failed else []
 
 
+def unbuildable(err: str) -> bool:
+    """No usable filings: put the company on the skip list instead of trying it on every run.
+    Adds what CompanyDB's own check misses: SEC foreign filers (20-F, e.g. ARM) have no annual revenue facts."""
+    from app.content import cdbcontent as cdb
+    low = (err or "").lower()
+    return cdb.unbuildable_error(err) or "no annual revenue" in low or "not found in sec" in low
+
+
 # ---------- the CompanyDB 「회사 추가」 run ----------
 
 def run_companydb_add(work, n: int = 3) -> str:
@@ -196,7 +204,7 @@ def run_companydb_add(work, n: int = 3) -> str:
             return stop("main 받기", f"main을 받지 못했어요 · {(pull.stderr or pull.stdout).strip()[:160]}")
         branch = f"pb/companydb-add-{stamp}"
         _git(repo, "checkout", "-q", "-b", branch)
-        picks = cdb.queue_picks()[:n]
+        picks = cdb.queue_picks()[: n * 3]   # extra ones fill in for companies that can't be built
         if not picks:   # empty queue: find companies first (same 회사 찾기 as the 기획 tab), part of this run
             row["stage"] = "회사 찾기"
             work.say("대기열이 비어서 추가할 회사를 찾는 중")
@@ -210,7 +218,7 @@ def run_companydb_add(work, n: int = 3) -> str:
             _git(repo, "add", "-A", "data")
             _git(repo, "-c", "user.name=Starful HQ", "-c", "user.email=hq@starful.local",
                  "commit", "-qm", "Queue companies to add (HQ playbook)")
-            picks = cdb.queue_picks()[:n]
+            picks = cdb.queue_picks()[: n * 3]
         if not picks:
             _git(repo, "checkout", "-q", "main")
             _git(repo, "branch", "-q", "-D", branch)
@@ -219,6 +227,8 @@ def run_companydb_add(work, n: int = 3) -> str:
 
         # 2. one company at a time: build → machine check → review → commit or put back
         for i, pick in enumerate(picks, 1):
+            if len(row["added"]) >= n:
+                break
             r = pick["row"]
             label = f"{r['market']} {r['ticker']} {r.get('name') or ''}".strip()
             work.say(f"{i}/{len(picks)} {label} 페이지 만드는 중")
@@ -229,7 +239,7 @@ def run_companydb_add(work, n: int = 3) -> str:
             if not res.get("ok"):
                 err = str(res.get("error") or "만들지 못했어요")[:180]
                 _put_back(repo)
-                if cdb.unbuildable_error(err):   # no filings: never try this one again
+                if unbuildable(err):   # no filings: never try this one again
                     cdb.mark_skipped(r["market"], r["ticker"], reason=err, name=r.get("name") or "")
                     cdb.drop_from_queue(r["market"], r["ticker"])
                     _git(repo, "add", "-A", "data")

@@ -68,7 +68,7 @@ def test_one_run_builds_checks_and_ships_only_what_passed(site, monkeypatch):
     def add_company(work, m, t, row):
         if t == "NOFILE":
             (site / "data" / "catalog.json").write_text("[1]", encoding="utf-8")   # a half write that must go
-            return {"ok": False, "error": "EDINET에서 최근 유가증권보고서를 찾지 못했어요"}
+            return {"ok": False, "error": "No annual revenue/income in SEC facts"}
         (site / "output" / "companies" / f"{t}.html").write_text(GOOD if t == "SNOW" else "<p>None</p>", encoding="utf-8")
         return {"ok": True, "ticker": t, "title": f"{t} Inc."}
 
