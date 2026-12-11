@@ -40,9 +40,16 @@ PLAYBOOKS: dict[str, dict[str, Any]] = {
 
 CHECKLIST = (
     ("english", "본문이 모두 영어인가 (회사 고유명사 제외)"),
-    ("no_placeholder", "빈 칸·placeholder·오류 문구(None, nan, undefined, Traceback, TODO)가 없는가"),
-    ("numbers_coherent", "숫자가 서로 맞는가 (증감 화살표·%가 두 해 숫자와 같은 방향, 이익률이 매출·이익과 맞음, 단위가 일관)"),
-    ("takeaway_fits", "Takeaway·Action 문장이 위 숫자와 모순되지 않는가"),
+    ("no_placeholder", "오류·빈 값 문구(None, nan, undefined, Traceback, TODO, {{ }})가 없는가"),
+    ("numbers_coherent", "증감 화살표(▲▼)의 방향이 두 해 숫자의 방향과 같은가, 이익률·비율이 대략 맞는가, 단위가 일관된가"),
+    ("takeaway_fits", "Takeaway·Action 문장이 숫자와 정반대 말을 하지 않는가"),
+)
+# What CompanyDB pages do on purpose (2026-12-11: Roblox was turned down for these two).
+REVIEW_NOTES = (
+    "- '—'는 공시에 없는 값(예: 적자 회사의 P/E, 공시 안 된 EPS)이다. 정상이니 지적하지 마라.\n"
+    "- 금액은 $1.2B처럼 반올림해서 보여 주고, 증감 %는 반올림 전 정확한 값으로 계산한다. 반올림된 금액으로 다시 계산한 %와 "
+    "다른 것은 정상이다. 화살표 방향이 숫자와 반대이거나, 차이가 반올림으로 설명되지 않을 만큼 클 때(두 배 이상)만 지적해라.\n"
+    "- 'Look at next', 'Dig deeper' 같은 짧은 안내 문구는 페이지 디자인이다.\n"
 )
 
 
@@ -145,7 +152,7 @@ def _ask_review(text: str, title: str) -> dict[str, Any]:
     prompt = (
         "너는 CompanyDB(상장사 공시를 영어로 풀어 쓴 페이지)의 리뷰어다. 아래 한 회사 페이지 본문만 보고 체크리스트에 답해라.\n"
         "각 항목은 true/false. false면 problems에 '항목: 무엇이 틀렸는지'를 한 줄로. 확실하지 않으면 true.\n"
-        f"체크리스트:\n{qs}\n"
+        f"체크리스트:\n{qs}\n이 사이트의 정상 표기(지적하지 말 것):\n{REVIEW_NOTES}\n"
         'JSON만: {"english": true, "no_placeholder": true, "numbers_coherent": true, "takeaway_fits": true, "problems": []}\n\n'
         f"페이지: {title}\n본문:\n{text[:6000]}"
     )
