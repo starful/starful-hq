@@ -122,3 +122,26 @@ def test_a_busy_site_does_not_start(monkeypatch):
     monkeypatch.setattr(tools, "line_stopped", lambda: "")
     ok, msg = playbook.start("companydb_add", 3)
     assert not ok and "PR #5" in msg
+
+
+def test_an_empty_queue_finds_companies_first(site, monkeypatch):
+    from app import tools
+    from app.content import cdbcontent as cdb
+    from app.work import workers
+    monkeypatch.setattr(tools, "need", lambda *a: None)
+    found = []
+    state = {"picks": []}
+    monkeypatch.setattr(cdb, "queue_picks", lambda: state["picks"])
+
+    def find(work, n=10):
+        found.append(n)
+        (site / "data" / "universe_extra.json").write_text('{"US": ["ZZZ"]}', encoding="utf-8")
+        state["picks"] = []   # all found ones already covered → stops cleanly
+
+    monkeypatch.setattr(workers, "find_and_queue_companies", find)
+    work = types.SimpleNamespace(say=lambda *a, **k: None, role="subin")
+    with pytest.raises(RuntimeError, match="이미 있거나"):
+        playbook.run_companydb_add(work, 3)
+    assert found == [6]
+    assert _git(site, "branch", "--show-current").stdout.strip() == "main"
+    assert playbook.history()[0]["stage"] == "대기열"

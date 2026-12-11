@@ -30,7 +30,7 @@ PLAYBOOKS: dict[str, dict[str, Any]] = {
     "companydb_add": {
         "site": "companydb",
         "title": "회사 추가",
-        "owner": "sakura",
+        "owner": "subin",   # Sakura
         "reviewer": "seoyeon",
         "what": "대기열의 회사를 공시로 페이지를 만들고, 검사·리뷰를 통과한 회사만 PR → 머지 → 배포",
         "default_n": 3,
@@ -194,11 +194,27 @@ def run_companydb_add(work, n: int = 3) -> str:
         pull = _git(repo, "pull", "-q", "--ff-only", "origin", "main")
         if pull.returncode != 0:
             return stop("main 받기", f"main을 받지 못했어요 · {(pull.stderr or pull.stdout).strip()[:160]}")
-        picks = cdb.queue_picks()[:n]
-        if not picks:
-            return stop("대기열", "추가할 회사가 대기열에 없어요 · 기획 탭에서 회사를 찾아 대기열에 넣어 주세요")
         branch = f"pb/companydb-add-{stamp}"
         _git(repo, "checkout", "-q", "-b", branch)
+        picks = cdb.queue_picks()[:n]
+        if not picks:   # empty queue: find companies first (same 회사 찾기 as the 기획 tab), part of this run
+            row["stage"] = "회사 찾기"
+            work.say("대기열이 비어서 추가할 회사를 찾는 중")
+            try:
+                workers.find_and_queue_companies(work, n=max(6, n * 2))
+            except Exception as exc:  # noqa: BLE001
+                _put_back(repo)
+                _git(repo, "checkout", "-q", "main")
+                _git(repo, "branch", "-q", "-D", branch)
+                return stop("회사 찾기", f"추가할 회사를 찾지 못했어요 · {str(exc)[:160]}")
+            _git(repo, "add", "-A", "data")
+            _git(repo, "-c", "user.name=Starful HQ", "-c", "user.email=hq@starful.local",
+                 "commit", "-qm", "Queue companies to add (HQ playbook)")
+            picks = cdb.queue_picks()[:n]
+        if not picks:
+            _git(repo, "checkout", "-q", "main")
+            _git(repo, "branch", "-q", "-D", branch)
+            return stop("대기열", "찾은 회사가 모두 이미 있거나 제외 목록이에요")
         row["stage"] = "회사 만들기"
 
         # 2. one company at a time: build → machine check → review → commit or put back
