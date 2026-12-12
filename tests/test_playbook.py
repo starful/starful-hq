@@ -80,7 +80,12 @@ def test_one_run_builds_checks_and_ships_only_what_passed(site, monkeypatch):
     monkeypatch.setattr(cdb, "drop_from_queue", lambda m, t: True)
     monkeypatch.setattr(playbook, "_ask_review", lambda text, title: {k: True for k, _ in playbook.CHECKLIST})
     finds = []
-    monkeypatch.setattr(workers, "find_and_queue_companies", lambda work, n=10: finds.append(n))
+
+    def find(work, n=10):
+        finds.append(n)
+        (site / "data" / "universe_extra.json").write_text('{"US": []}', encoding="utf-8")
+
+    monkeypatch.setattr(workers, "find_and_queue_companies", find)
     gh_calls = []
 
     def gh(repo, *args, timeout=120):
@@ -149,3 +154,58 @@ def test_an_empty_queue_finds_companies_first(site, monkeypatch):
     assert found == [6]
     assert _git(site, "branch", "--show-current").stdout.strip() == "main"
     assert playbook.history()[0]["stage"] == "대기열"
+
+
+def test_review_exception_does_not_ship(site, monkeypatch):
+    """Review that raises must put the page back — never commit unreviewed HTML."""
+    from app import tools
+    from app.content import cdbcontent as cdb
+    from app.work import workers
+    picks = [{"row": {"market": "US", "ticker": "SNOW", "name": "SNOW"}}]
+    monkeypatch.setattr(cdb, "queue_picks", lambda: picks)
+    monkeypatch.setattr(tools, "need", lambda *a: None)
+
+    def add_company(work, m, t, row):
+        (site / "output" / "companies" / f"{t}.html").write_text(GOOD, encoding="utf-8")
+        return {"ok": True, "ticker": t, "title": f"{t} Inc."}
+
+    monkeypatch.setattr(cdb, "add_company", add_company)
+    monkeypatch.setattr(cdb, "page_path_for_ticker",
+                        lambda t: site / "output" / "companies" / f"{t}.html")
+    monkeypatch.setattr(playbook, "review", lambda html, title: (_ for _ in ()).throw(RuntimeError("cli down")))
+
+    def find(work, n=10):
+        # one refill after the drop (queue still empty of untried tickers)
+        (site / "data" / "universe_extra.json").write_text('{"US": []}', encoding="utf-8")
+
+    monkeypatch.setattr(workers, "find_and_queue_companies", find)
+    monkeypatch.setattr(playbook, "_gh", lambda *a, **k: types.SimpleNamespace(returncode=0, stdout="", stderr=""))
+    monkeypatch.setattr(workers, "deploy", lambda work: "사이트에 올렸어요")
+    work = types.SimpleNamespace(say=lambda *a, **k: None, role="subin")
+
+    line = playbook.run_companydb_add(work, 1)
+
+    assert "올릴 것 없음" in line or "대기열만 정리" in line
+    assert not (site / "output" / "companies" / "SNOW.html").exists()
+    run = playbook.history()[0]
+    assert not run["added"] and "리뷰어 오류" in run["dropped"][0]["why"]
+    assert _git(site, "branch", "--show-current").stdout.strip() == "main"
+
+
+def test_failed_branch_create_stops(site, monkeypatch):
+    """checkout -b failure must stop — do not keep writing on main."""
+    from app import tools
+    monkeypatch.setattr(tools, "need", lambda *a: None)
+    real_git = playbook._git
+
+    def git(repo, *args, timeout=120):
+        if len(args) >= 2 and args[0] == "checkout" and "-b" in args:
+            return types.SimpleNamespace(returncode=1, stdout="", stderr="fatal: a branch named 'x' already exists")
+        return real_git(repo, *args, timeout=timeout)
+
+    monkeypatch.setattr(playbook, "_git", git)
+    work = types.SimpleNamespace(say=lambda *a, **k: None, role="subin")
+    with pytest.raises(RuntimeError, match="브랜치"):
+        playbook.run_companydb_add(work, 1)
+    assert playbook.history()[0]["stage"] == "브랜치"
+    assert _git(site, "branch", "--show-current").stdout.strip() == "main"

@@ -10,9 +10,12 @@ First playbook: CompanyDB 「회사 추가」 (담당 Sakura · 리뷰 Seoyeon).
   2. a branch pb/companydb-add-<time>
   3. per company from the add-queue: build its page from the filings (script/build_company_page.py)
      → machine checks → checklist review (another Claude, page only) → pass: commit · fail: put back
-     no filings at all → 제외 목록 (universe_skip) and out of the queue, so it is not tried again
+     review empty / exception → put back (never ship unreviewed). no filings → 제외 목록 (universe_skip)
   4. anything committed → PR → merge → deploy (same Cloud Build as the line)
   5. one record in data/sites/<id>/playbooks.json and one line in 지금 · 이벤트
+
+Rules (2026-12-12): do not swallow review failures; checkout -b / commit must stop the run on
+nonzero exit (a failed -b after a half-run would otherwise commit onto main).
 """
 
 from __future__ import annotations
@@ -58,6 +61,10 @@ REVIEW_NOTES = (
 def _git(repo: Path, *args: str, timeout: int = 120) -> subprocess.CompletedProcess:
     return subprocess.run(["git", "-c", "core.quotepath=false", "-C", str(repo), *args],
                           capture_output=True, text=True, timeout=timeout)
+
+
+def _git_err(proc: subprocess.CompletedProcess) -> str:
+    return (proc.stderr or proc.stdout or "").strip()[:160]
 
 
 def _gh(repo: Path, *args: str, timeout: int = 120) -> subprocess.CompletedProcess:
@@ -210,8 +217,23 @@ def run_companydb_add(work, n: int = 3) -> str:
         if pull.returncode != 0:
             return stop("main 받기", f"main을 받지 못했어요 · {(pull.stderr or pull.stdout).strip()[:160]}")
         branch = f"pb/companydb-add-{stamp}"
-        _git(repo, "checkout", "-q", "-b", branch)
+        made_br = _git(repo, "checkout", "-q", "-b", branch)
+        if made_br.returncode != 0:
+            return stop("브랜치", f"브랜치를 만들지 못했어요 · {_git_err(made_br)}")
         found_once = False
+
+        def commit(msg: str, *paths: str, allow_empty: bool = False) -> None:
+            """Stage paths (or -A) and commit. Raises via stop when git refuses."""
+            add = _git(repo, "add", *(paths or ("-A",)))
+            if add.returncode != 0:
+                stop("커밋", f"파일을 담지 못했어요 · {_git_err(add)}")
+            cm = _git(repo, "-c", "user.name=Starful HQ", "-c", "user.email=hq@starful.local",
+                      "commit", "-qm", msg)
+            if cm.returncode != 0:
+                err = _git_err(cm)
+                if allow_empty and "nothing to commit" in err.lower():
+                    return
+                stop("커밋", f"커밋하지 못했어요 · {err}")
 
         def find_more() -> bool:
             """Queue more companies (same 회사 찾기 as the 기획 tab), once per run. True when it ran."""
@@ -222,9 +244,8 @@ def run_companydb_add(work, n: int = 3) -> str:
             row["stage"] = "회사 찾기"
             work.say("대기열에 남은 회사가 없어서 추가할 회사를 찾는 중")
             workers.find_and_queue_companies(work, n=max(6, n * 2))
-            _git(repo, "add", "-A", "data")
-            _git(repo, "-c", "user.name=Starful HQ", "-c", "user.email=hq@starful.local",
-                 "commit", "-qm", "Queue companies to add (HQ playbook)")
+            # Finder may skip every pick (already covered) → no file change is fine.
+            commit("Queue companies to add (HQ playbook)", "data", allow_empty=True)
             return True
 
         picks = cdb.queue_picks()[: n * 3]   # extra ones fill in for companies that can't be built
@@ -274,9 +295,7 @@ def run_companydb_add(work, n: int = 3) -> str:
                 if unbuildable(err):   # no filings: never try this one again
                     cdb.mark_skipped(r["market"], r["ticker"], reason=err, name=r.get("name") or "")
                     cdb.drop_from_queue(r["market"], r["ticker"])
-                    _git(repo, "add", "-A", "data")
-                    _git(repo, "-c", "user.name=Starful HQ", "-c", "user.email=hq@starful.local",
-                         "commit", "-qm", f"Skip {label}: {err[:80]}")
+                    commit(f"Skip {label}: {err[:80]}", "data")
                     row["skipped"].append({"company": label, "why": err})
                 else:
                     row["failed"].append({"company": label, "why": err})
@@ -289,14 +308,13 @@ def run_companydb_add(work, n: int = 3) -> str:
                 try:
                     probs = review(html, str(res.get("title") or label))
                 except Exception as exc:  # noqa: BLE001
-                    print(f"playbook review: {exc}")
+                    # Never ship unreviewed (empty answer already fails inside review()).
+                    probs = [f"리뷰어 오류 · {str(exc)[:120]}"]
             if probs:
                 _put_back(repo)
                 row["dropped"].append({"company": label, "why": " / ".join(probs)[:300]})
                 continue
-            _git(repo, "add", "-A")
-            _git(repo, "-c", "user.name=Starful HQ", "-c", "user.email=hq@starful.local",
-                 "commit", "-qm", f"Add {res.get('title') or label} ({r['market']} {r['ticker']})")
+            commit(f"Add {res.get('title') or label} ({r['market']} {r['ticker']})")
             row["added"].append({"company": str(res.get("title") or label), "ticker": r["ticker"], "market": r["market"]})
 
         # 3. nothing to ship → back to main
