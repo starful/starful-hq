@@ -310,7 +310,13 @@ def run_updates(work, n: int = 5) -> str:
             run.stop("새 공시 찾기", f"공시를 확인하지 못했어요 · {res.get('error') or '응답 없음'}")
         found = res.get("found") or []
         run.row["report"] = [f"{res.get('checked', 0)}곳 확인 · 새 연간 보고서 {len(found)}곳"] + list(res.get("notes") or [])[:3]
-        # oldest first, so pages that have waited longest go live first
+        # oldest first, so pages that have waited longest go live first; ones dropped in the last 14 days wait
+        # (2026-12-14: Rigetti's rebuild cannot move past its 2023 filing and would block every run)
+        resting = _resting()
+        waiting = [f for f in found if f["ticker"] in resting]
+        found = [f for f in found if f["ticker"] not in resting]
+        if waiting:
+            run.row["report"].append(f"최근 14일 안에 뺀 {len(waiting)}곳은 쉬는 중")
         found.sort(key=lambda f: str(f.get("old") or ""))
         run.row["stage"] = "다시 만들기"
         for i, f in enumerate(found[:n], 1):
@@ -320,6 +326,7 @@ def run_updates(work, n: int = 5) -> str:
             if not r.get("ok"):
                 pb._put_back(run.repo)
                 run.row["failed"].append({"company": label, "why": str(r.get("error") or "만들지 못했어요")[:180]})
+                _rest(f["ticker"])
                 continue
             page = run.repo / sites.current().posts_rel / str(r.get("path") or f"{f['ticker']}.html")
             html = page.read_text(encoding="utf-8", errors="replace") if page.is_file() else ""
@@ -334,6 +341,7 @@ def run_updates(work, n: int = 5) -> str:
             if probs:
                 pb._put_back(run.repo)
                 run.row["dropped"].append({"company": label, "why": " / ".join(probs)[:300]})
+                _rest(f["ticker"])
                 continue
             run.commit(f"Update {r.get('title') or label} to the {r.get('new_date')} filing")
             run.row["done"].append({"company": str(r.get("title") or label),
@@ -348,6 +356,31 @@ def run_updates(work, n: int = 5) -> str:
         return run.finish(_line(run, "곳 최신 공시로 갱신"))
 
     return _guard(run, body)
+
+
+def _rest_path() -> Path:
+    return Path(sites.data_path("update_rest.json"))
+
+
+def _resting(days: int = 14) -> set[str]:
+    try:
+        seen = json.loads(_rest_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return set()
+    from datetime import timedelta
+    cut = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+    return {t for t, d in seen.items() if str(d) >= cut}
+
+
+def _rest(ticker: str) -> None:
+    p = _rest_path()
+    try:
+        seen = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        seen = {}
+    seen[ticker] = datetime.now().strftime("%Y-%m-%d")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(seen, ensure_ascii=False, indent=0), encoding="utf-8")
 
 
 # ---------- 주가·지표 새로고침 ----------

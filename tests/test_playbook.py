@@ -241,8 +241,9 @@ def _fake_ship(site, monkeypatch):
     return gh_calls, deployed
 
 
-def test_updates_rebuild_only_newer_filings_and_ship(site, monkeypatch):
+def test_updates_rebuild_only_newer_filings_and_ship(site, monkeypatch, tmp_path):
     gh_calls, deployed = _fake_ship(site, monkeypatch)
+    monkeypatch.setattr(playbook_cdb, "_rest_path", lambda: tmp_path / "rest.json")
     calls = []
 
     def run(work, code, args, timeout=0):
@@ -268,6 +269,7 @@ def test_updates_rebuild_only_newer_filings_and_ship(site, monkeypatch):
     assert run_row["playbook"] == "companydb_updates" and run_row["dropped"][0]["company"].startswith("US SAME")
     assert (site / "output" / "companies" / "005930.html").is_file() and not (site / "output" / "companies" / "SAME.html").exists()
     assert _git(site, "status", "--porcelain").stdout.strip() == ""
+    assert playbook_cdb._resting() == {"SAME"}            # dropped → rests 14 days, not first in line again
 
 
 def test_quotes_rotate_oldest_first(site, monkeypatch, tmp_path):
