@@ -21,30 +21,32 @@
     {% else %}
     <p class="pb-last muted">{{ pb.what }}</p>
     {% endif %}
-    {% if runs %}
-    <details class="pb-hist">
-    <summary>최근 실행 {{ runs | length }}</summary>
-    <ul class="pb-runs">
-        {% for r in runs[:5] %}
-        <li class="{{ 'bad' if r.error or r.failed else 'ok' }}">
-            <div class="pb-run-top"><b>{{ r.at[5:] }}</b>
-                <span>{% if r.summary %}{{ r.summary }}{% else %}{{ r.added | length }}곳 추가{% if r.dropped %} · {{ r.dropped | length }}곳 뺌{% endif %}{% if r.skipped %} · {{ r.skipped | length }}곳 제외목록{% endif %}{% if r.failed %} · {{ r.failed | length }}곳 실패{% endif %}{% endif %}</span>
-                {% if r.pr and r.pr.url %}<a href="{{ r.pr.url }}" target="_blank" rel="noopener">PR #{{ r.pr.number }}</a>{% endif %}
-                <i>{{ '배포됨' if r.deployed else (r.stage if not r.error else '멈춤 · ' ~ r.stage) }}</i>
-            </div>
-            {% if r.error %}<p class="pb-err">{{ r.error }}</p>{% endif %}
-            {% for x in r.report or [] %}<p class="hint">{{ x }}</p>{% endfor %}
-            {% for a in r.added or [] %}<p>✓ {{ a.company }}</p>{% endfor %}
-            {% for d in (r.done or [])[:12] %}<p>✓ {{ d.company }}{% if d.note %} · {{ d.note }}{% endif %}</p>{% endfor %}
-            {% if (r.done or []) | length > 12 %}<p class="hint">외 {{ (r.done | length) - 12 }}곳</p>{% endif %}
-            {% for d in r.dropped or [] %}<p class="pb-err">뺌 · {{ d.company }} — {{ d.why }}</p>{% endfor %}
-            {% for s in r.skipped or [] %}<p class="hint">제외목록 · {{ s.company }} — {{ s.why }}</p>{% endfor %}
-            {% for f in r.failed or [] %}<p class="pb-err">못 함 · {{ f.company }} — {{ f.why }}</p>{% endfor %}
-        </li>
-        {% endfor %}
-    </ul>
-    </details>
-    {% endif %}
 </section>
 {% endfor %}
+{% set pb_names = {} %}{% for pb in playbooks %}{% set _ = pb_names.update({pb.id: pb.title}) %}{% endfor %}
+{% set runs = runs_all | selectattr('playbook', 'in', pb_names.keys() | list) | list %}
+{% if runs %}
+<details class="pb-hist">
+<summary>최근 실행 {{ runs | length }}</summary>
+<ul class="pb-runs">
+    {% for r in runs[:8] %}
+    <li class="{{ 'bad' if r.error or r.failed else 'ok' }}">
+        <div class="pb-run-top"><b>{{ r.at[5:] }} {{ pb_names.get(r.playbook, '') }}</b>
+            {% if r.pr and r.pr.url %}<a href="{{ r.pr.url }}" target="_blank" rel="noopener">PR #{{ r.pr.number }}</a>{% endif %}
+            <i>{{ '배포됨' if r.deployed else (r.stage if not r.error else '멈춤 · ' ~ r.stage) }}</i>
+        </div>
+        <p>{% if r.summary %}{{ r.summary }}{% else %}{{ r.added | length }}곳 추가{% if r.dropped %} · {{ r.dropped | length }}곳 뺌{% endif %}{% if r.skipped %} · {{ r.skipped | length }}곳 제외목록{% endif %}{% endif %}</p>
+        {% if r.error %}<p class="pb-err">{{ r.error }}</p>{% endif %}
+        {% for x in r.report or [] %}<p class="hint">{{ x }}</p>{% endfor %}
+        {% for a in r.added or [] %}<p>✓ {{ a.company }}</p>{% endfor %}
+        {% for d in (r.done or [])[:12] %}<p>✓ {{ d.company }}{% if d.note %} · {{ d.note }}{% endif %}</p>{% endfor %}
+        {% if (r.done or []) | length > 12 %}<p class="hint">외 {{ (r.done | length) - 12 }}곳</p>{% endif %}
+        {% for d in r.dropped or [] %}<p class="pb-err">뺌 · {{ d.company }} — {{ d.why }}</p>{% endfor %}
+        {% for s in r.skipped or [] %}<p class="hint">제외목록 · {{ s.company }} — {{ s.why }}</p>{% endfor %}
+        {% for f in r.failed or [] %}<p class="pb-err">못 함 · {{ f.company }} — {{ f.why }}</p>{% endfor %}
+    </li>
+    {% endfor %}
+</ul>
+</details>
+{% endif %}
 {% if playbooks %}<p class="pb-foot hint">담당 {{ playbooks[0].owner_name }} · 리뷰 {{ playbooks[0].reviewer_name }} · 이름에 마우스를 올리면 하는 일이 보여요</p>{% endif %}
