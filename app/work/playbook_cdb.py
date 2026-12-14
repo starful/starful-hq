@@ -588,3 +588,55 @@ def _line(run: Run, what: str) -> str:
     if r["report"]:
         parts.append(r["report"][0])
     return " · ".join(parts)
+
+
+# ---------- 개발: 코드 최적화 · 코드 공통화 (2026-12-14) ----------
+# Same flow as every playbook: up-to-date main → branch → change → checks → review → PR → merge → deploy.
+# The change itself is the 개발 tab's old engine (devwork.refactor: Claude Code edits the code, never
+# articles · data · deploy files; compile + the site's own tests, put back on failure).
+
+_CODE_KIND = {"companydb_code_tidy": "tidy", "companydb_code_common": "common"}
+
+
+def run_code(work, n: int = 1, pid: str = "companydb_code_tidy") -> str:
+    from app.work import devwork, workers
+    kind = _CODE_KIND[pid]
+    label = devwork.KINDS[kind][0]
+    run = Run(work, pid, 1)
+
+    def body() -> str:
+        run.begin()
+        run.row["stage"] = label
+        msg = devwork.refactor(work, kind, "all", hand_off=False)
+        changed = pb._dirty(run.repo)
+        if not changed:
+            run.row["report"].append(msg)
+            run.leave()
+            run.row["stage"] = "끝 (고칠 곳 없음)"
+            return run.finish(f"{label}: 고칠 곳이 없었어요")
+        run.row["stage"] = "리뷰"
+        work.say(f"{label} 결과를 리뷰하는 중 ({len(changed)}개 파일)")
+        diff = pb._git(run.repo, "diff", "HEAD").stdout
+        stat = pb._git(run.repo, "diff", "HEAD", "--stat").stdout
+        try:
+            text = workers.review_text(diff, stat, again=(
+                f"이번 변경은 '{label}'이다. 동작이 바뀌면 안 된다: 공개 URL, 템플릿 변수, 함수의 바깥 동작, 화면에 보이는 결과가 "
+                "바뀌었거나 바뀔 수 있으면 그것만 '필수'로 써라. 이름·스타일 취향은 '제안'이다.\n"))
+            required, _ = workers.split_review(text)
+            if not text.strip():
+                required = ["리뷰어가 답하지 않았어요 (Claude 한도일 수 있어요)"]
+        except Exception as exc:  # noqa: BLE001 - never ship unreviewed
+            required = [f"리뷰어 오류 · {str(exc)[:120]}"]
+        if required:
+            pb._put_back(run.repo)
+            run.row["dropped"].append({"company": f"{label} {len(changed)}개 파일", "why": " / ".join(required)[:300]})
+            run.leave()
+            run.row["stage"] = "끝 (리뷰에서 뺌)"
+            return run.finish(f"{label}: 리뷰가 막아서 되돌렸어요")
+        run.commit(f"{label}: {len(changed)} files (HQ playbook)")
+        run.row["done"].append({"company": f"{len(changed)}개 파일", "note": msg.split(":", 1)[-1].strip()[:120]})
+        lines = [f"HQ 플레이북 「코드 {label}」", "", msg] + [f"- {p}" for p in changed[:30]]
+        run.ship(f"코드 {label}: {len(changed)}개 파일", "\n".join(lines), deploy=True)
+        return run.finish(f"코드 {label} · {len(changed)}개 파일 · " + ("배포까지 끝" if run.row["deployed"] else run.row["stage"]))
+
+    return _guard(run, body)

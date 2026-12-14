@@ -74,7 +74,29 @@ PLAYBOOKS: dict[str, dict[str, Any]] = {
         "n_label": "회사 수",
         "n_choices": [10, 30, 60, 100],
     },
+    "companydb_code_tidy": {
+        "site": "companydb",
+        "title": "코드 최적화",
+        "owner": "hajun",   # Ren
+        "reviewer": "daeun",
+        "what": "안 쓰는 코드·주석을 정리하고 읽기 쉽게(동작은 그대로). 문법·사이트 테스트·리뷰 통과하면 PR → 머지 → 배포",
+        "default_n": 1,
+        "max_n": 1,
+        "n_choices": [],
+    },
+    "companydb_code_common": {
+        "site": "companydb",
+        "title": "코드 공통화",
+        "owner": "hyunwoo",
+        "reviewer": "daeun",
+        "what": "여러 곳에 반복되는 코드·템플릿 조각을 공통 함수·매크로로 묶기(동작은 그대로). 문법·사이트 테스트·리뷰 통과하면 PR → 머지 → 배포",
+        "default_n": 1,
+        "max_n": 1,
+        "n_choices": [],
+    },
 }
+CATEGORY = {"companydb_add": "콘텐츠", "companydb_updates": "콘텐츠", "companydb_index": "검색·데이터",
+            "companydb_quotes": "검색·데이터", "companydb_code_tidy": "개발", "companydb_code_common": "개발"}
 
 CHECKLIST = (
     ("english", "본문이 모두 영어인가 (회사 고유명사 제외)"),
@@ -153,7 +175,7 @@ def for_site(site_id: str | None = None) -> list[dict[str, Any]]:
                 names[f"{who}_name"] = office.staff_by_role(v[who])["name"]
             except Exception:  # noqa: BLE001
                 names[f"{who}_name"] = v[who]
-        out.append({"id": k, **v, **names})
+        out.append({"id": k, **v, **names, "category": CATEGORY.get(k, "기타")})
     return out
 
 
@@ -437,7 +459,9 @@ def start(pid: str, n: int | None = None) -> tuple[bool, str]:
         return False, f"지금은 시작하지 않아요 · {why}"
     from app.work import playbook_cdb
     runners = {"companydb_add": run_companydb_add, "companydb_updates": playbook_cdb.run_updates,
-               "companydb_index": playbook_cdb.run_index, "companydb_quotes": playbook_cdb.run_quotes}
+               "companydb_index": playbook_cdb.run_index, "companydb_quotes": playbook_cdb.run_quotes,
+               "companydb_code_tidy": lambda work, n: playbook_cdb.run_code(work, n, "companydb_code_tidy"),
+               "companydb_code_common": lambda work, n: playbook_cdb.run_code(work, n, "companydb_code_common")}
     fn = runners.get(pid)
     if fn is None:
         return False, "아직 실행할 수 없는 플레이북이에요"

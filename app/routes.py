@@ -51,7 +51,7 @@ TEAM_TABS = (
     ("dev", "🛠️", "개발", ("ship",)),
 )
 # Sites run by playbooks (2026-12-14: CompanyDB): 기획·마케 become one 「운영」 tab.
-WORK_TABS = (TEAM_TABS[0], ("work", "📋", "운영", ("work",)), TEAM_TABS[3], TEAM_TABS[4])
+WORK_TABS = (TEAM_TABS[0], ("work", "📋", "운영", ("work",)), TEAM_TABS[3])   # 개발 = a category in 운영 (12-14)
 STEP_TAB = {step: tab for tab, _, _, steps in TEAM_TABS for step in steps}
 STEP_TAB["work"] = "work"
 STEP_TAB["polish"] = "mkt"  # 직접 고치기 URL · editor only
@@ -476,7 +476,6 @@ def _render_site(step: str, **extra):
         new_picks=sum(1 for p in (workers.read_research().get("picks") or []) if p.get("status") == "new"),
         tab=STEP_TAB.get(step, "status"),
         quick=actions.panel(STEP_TAB[step]) if STEP_TAB.get(step) not in (None, "", "status", "meet", "work") else None,
-        auto=autodev.summary() if step == "ship" else None,
         group_busy=jobs.busy_groups(),
         task_group=office.TASK_GROUP,
         items_busy={t: jobs.busy_items(t) for t in office.ITEM_TASKS},
@@ -1645,6 +1644,9 @@ def site_image_redraw():
 
 @app.get("/site/<site>/ship")
 def site_ship():
+    from app.work import playbook
+    if playbook.for_site():   # 개발 탭 대신 「운영」의 개발 플레이북
+        return redirect(url_for("site_work"))
     return _render_site("ship", refactor_kinds={k: devwork.KINDS[k] for k in devwork.UI_KINDS}, refactor_areas=devwork.AREAS,
                         refactor_last=devwork.last_result())
 
@@ -1692,12 +1694,6 @@ def site_ship_refactor():
         return _back("ship")
     label = devwork.KINDS.get(kind, ("소스정리",))[0]
     jobs.start_task(devwork.area_task(area), f"{label} 시작", devwork.refactor, kind, area, ask, hand_off)
-    return _back("ship")
-
-
-@app.post("/site/<site>/ship/auto")
-def site_ship_auto():
-    autodev.set_on(request.form.get("on") == "1")
     return _back("ship")
 
 

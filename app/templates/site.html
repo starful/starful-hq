@@ -653,13 +653,6 @@
                 </div>
                 {% if open_pr %}<p class="hint">열린 PR #{{ pr.number }} 머지 뒤에 할 수 있어요.</p>{% endif %}
                 {% if refactor_last and refactor_last.files %}<p class="when">지난번 {{ refactor_last.files | length }}개 · {{ refactor_last.files[:3] | join(', ') }}{% if refactor_last.files|length > 3 %} …{% endif %}</p>{% endif %}
-                {% if auto %}
-                <form method="post" action="{{ url_for('site_ship_auto') }}" class="ship-autodev">
-                    <input type="hidden" name="on" value="{{ '0' if auto.on else '1' }}">
-                    <button class="act ghost small" type="submit">자동 최적화 {{ '끄기' if auto.on else '켜기' }}</button>
-                    <span class="when">{% if auto.checked %}마지막 {{ auto.checked }}{% endif %}{% if auto.note %} · {{ auto.note }}{% endif %}</span>
-                </form>
-                {% endif %}
             </section>
         </div>
     {% endif %}
