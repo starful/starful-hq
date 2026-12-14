@@ -50,7 +50,10 @@ TEAM_TABS = (
     ("design", "🎨", "디자인", ("images",)),
     ("dev", "🛠️", "개발", ("ship",)),
 )
+# Sites run by playbooks (2026-12-14: CompanyDB): 기획·마케 become one 「사이트 일」 tab.
+WORK_TABS = (TEAM_TABS[0], ("work", "📋", "사이트 일", ("work",)), TEAM_TABS[3], TEAM_TABS[4])
 STEP_TAB = {step: tab for tab, _, _, steps in TEAM_TABS for step in steps}
+STEP_TAB["work"] = "work"
 STEP_TAB["polish"] = "mkt"  # 직접 고치기 URL · editor only
 STEP_TAB["meet"] = ""  # no tab selected on the meetings page
 
@@ -439,12 +442,11 @@ def _render_site(step: str, **extra):
         snap, site = _site()
     all_jobs = jobs.all_jobs()
     flow = office.read_flow()
-    if step == "write":   # 플레이북 카드 (2026-12-11)
-        from app.work import playbook
-        pbs = playbook.for_site()
-        if pbs:
-            extra.setdefault("playbooks", pbs)
-            extra.setdefault("playbook_runs", playbook.history())
+    from app.work import playbook
+    pbs = playbook.for_site()
+    if pbs and step == "work":   # 「사이트 일」 탭 (2026-12-14)
+        extra.setdefault("playbooks", pbs)
+        extra.setdefault("playbook_runs", playbook.history(40))
     with timing.step(f"render {step}: waiting"):
         waiting = office.waiting_work(snap, flow)
     with timing.step(f"render {step}: office map"):
@@ -470,10 +472,10 @@ def _render_site(step: str, **extra):
         team_info=office.TEAM_INFO,
         waiting=waiting,
         office=office_map,  # same map as home, on every step
-        tabs=TEAM_TABS,
+        tabs=WORK_TABS if pbs else TEAM_TABS,
         new_picks=sum(1 for p in (workers.read_research().get("picks") or []) if p.get("status") == "new"),
         tab=STEP_TAB.get(step, "status"),
-        quick=actions.panel(STEP_TAB[step]) if STEP_TAB.get(step) not in (None, "", "status", "meet") else None,
+        quick=actions.panel(STEP_TAB[step]) if STEP_TAB.get(step) not in (None, "", "status", "meet", "work") else None,
         auto=autodev.summary() if step == "ship" else None,
         group_busy=jobs.busy_groups(),
         task_group=office.TASK_GROUP,
@@ -1096,8 +1098,20 @@ def site_tools_check():
 
 # ---------- 2. 글 (서연) ----------
 
+@app.get("/site/<site>/work")
+def site_work():
+    """사이트 일: 이 사이트의 플레이북 (실행 · 최근 결과). Sites without playbooks go to 기획."""
+    from app.work import playbook
+    if not playbook.for_site():
+        return redirect(url_for("site_write"))
+    return _render_site("work")
+
+
 @app.get("/site/<site>/write")
 def site_write():
+    from app.work import playbook
+    if playbook.for_site():   # 기획 탭 대신 「사이트 일」
+        return redirect(url_for("site_work"))
     if request.args.get("path"):  # old links: editing lives in 다듬기 now
         return _back("polish", path=request.args.get("path"))
     workers.ensure_analysis_picks()
@@ -1120,7 +1134,7 @@ def site_playbook_run():
     except ValueError:
         n = None
     ok, msg = playbook.start((request.form.get("pb") or "").strip(), n)
-    return jsonify({"ok": ok, "msg": msg}) if _fetch() else _back("write")
+    return jsonify({"ok": ok, "msg": msg}) if _fetch() else _back("work")
 
 
 @app.post("/site/<site>/write/research")
@@ -1240,6 +1254,9 @@ def site_polish_run():
 
 @app.get("/site/<site>/search")
 def site_search():
+    from app.work import playbook
+    if playbook.for_site():   # 마케 탭 대신 「사이트 일」
+        return redirect(url_for("site_work"))
     marketing.import_legacy_analysis()
     analyses = marketing.list_analyses()
     days = []

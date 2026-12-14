@@ -3027,3 +3027,9 @@ body.music-pop-open { overflow: hidden; }
 .pb-run-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
 .pb-run-top i { margin-left: auto; font-style: normal; color: #6b7280; font-size: 12px; }
 .pb-err { color: #a33a2f; }
+/* 「사이트 일」 탭 (2026-12-14): 플레이북 카드 목록 */
+.tabs .tab.tone-work.here { color: #2c5aa8; box-shadow: 0 1px 3px rgba(44, 90, 168, .18); }
+.detail-btn.tone-work { border-color: #c5d4ef; } .detail-btn.tone-work b, .detail-btn.tone-work i { color: #2c5aa8; }
+.pb-list { display: grid; gap: 12px; }
+.pb-list .pb-card { margin: 0; }
+.pb-hist summary { cursor: pointer; font-size: 13px; font-weight: 700; margin: 4px 0; }
