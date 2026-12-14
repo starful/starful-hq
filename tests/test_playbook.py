@@ -313,3 +313,34 @@ def test_index_reports_and_ships_only_a_real_fix(site, monkeypatch):
     r = playbook.history()[0]
     assert any("색인 40" in x for x in r["report"]) and any("Discovered - currently not indexed 10" in x for x in r["report"])
     assert "문제 0개" in line
+
+
+def test_code_playbook_same_flow_and_review_can_stop_it(site, monkeypatch):
+    from app.work import devwork, workers
+    gh_calls, deployed = _fake_ship(site, monkeypatch)
+
+    def refactor(work, kind, area, hand_off=True):
+        assert kind == "common" and area == "all" and hand_off is False
+        (site / "app.py").write_text("def shared():\n    return 1\n", encoding="utf-8")
+        return "공통화: 1개 파일을 고쳤어요 (문법·테스트 확인)"
+
+    monkeypatch.setattr(devwork, "refactor", refactor)
+    monkeypatch.setattr(workers, "review_text", lambda diff, stat, **k: "판정: 머지 좋아요\n필수: 없음\n제안: 없음")
+    work = types.SimpleNamespace(say=lambda *a, **k: None, role="hyunwoo")
+    line = playbook_cdb.run_code(work, 1, "companydb_code_common")
+    assert "배포까지 끝" in line and ("pr", "merge") in gh_calls and deployed
+    assert (site / "app.py").is_file()
+    # a review that blocks puts the change back and ships nothing
+    gh_calls.clear()
+    deployed.clear()
+
+    def refactor2(work, kind, area, hand_off=True):
+        (site / "app.py").write_text("def shared():\n    return 2\n", encoding="utf-8")
+        return "소스정리: 1개 파일"
+
+    monkeypatch.setattr(devwork, "refactor", refactor2)
+    monkeypatch.setattr(workers, "review_text", lambda diff, stat, **k: "판정: 고칠 게 있어요\n필수:\n- app.py — 반환값이 바뀌었어요\n제안: 없음")
+    line = playbook_cdb.run_code(work, 1, "companydb_code_tidy")
+    assert "리뷰가 막아서" in line and not gh_calls and not deployed
+    assert "return 1" in (site / "app.py").read_text()
+    assert _git(site, "status", "--porcelain").stdout.strip() == ""

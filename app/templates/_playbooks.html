@@ -1,17 +1,21 @@
 {# 플레이북 (2026-12-11 · 12-14 여러 개 · 12-14 한 화면에): 한 번 실행이 한 가지 일을 처음부터 배포까지.
    Needs: playbooks, playbook_runs (newest first, every playbook), jobs. #}
 {% set runs_all = playbook_runs or [] %}
+{% set cats = [] %}{% for pb in playbooks %}{% if pb.category not in cats %}{% set _ = cats.append(pb.category) %}{% endif %}{% endfor %}
+<nav class="pb-cats" aria-label="플레이북 종류">
+    {% for c in cats %}<button type="button" class="pb-cat{{ ' on' if loop.first }}" data-pb-cat="{{ c }}">{{ c }}</button>{% endfor %}
+</nav>
 {% for pb in playbooks %}
 {% set job = (jobs or {}).get(pb.owner) or {} %}
 {% set mine = job.running and job.task == 'playbook:' ~ pb.id %}
 {% set busy = job.running and (job.task or '').startswith('playbook') %}
 {% set runs = runs_all | selectattr('playbook', 'equalto', pb.id) | list %}
 {% set last = runs[0] if runs else none %}
-<section class="pb-card" id="pb-{{ pb.id }}">
+<section class="pb-card" id="pb-{{ pb.id }}" data-cat="{{ pb.category }}"{% if pb.category != cats[0] %} hidden{% endif %}>
     <form method="post" action="{{ url_for('site_playbook_run') }}" class="pb-row" data-fetch>
         <b class="pb-title" title="{{ pb.what }}">{{ pb.title }}</b>
         <input type="hidden" name="pb" value="{{ pb.id }}">
-        <select name="n" aria-label="{{ pb.n_label or '수' }}" title="{{ pb.n_label or '수' }}">{% for k in (pb.n_choices or [1, 3, 5, 8]) if k <= pb.max_n %}<option value="{{ k }}"{% if k == pb.default_n %} selected{% endif %}>{{ k }}</option>{% endfor %}</select>
+        {% if pb.n_choices != [] %}<select name="n" aria-label="{{ pb.n_label or '수' }}" title="{{ pb.n_label or '수' }}">{% for k in (pb.n_choices or [1, 3, 5, 8]) if k <= pb.max_n %}<option value="{{ k }}"{% if k == pb.default_n %} selected{% endif %}>{{ k }}</option>{% endfor %}</select>{% endif %}
         <button class="act small" type="submit"{% if busy %} disabled{% endif %}>{{ '진행 중…' if mine else '실행' }}</button>
     </form>
     {% if mine %}
@@ -19,8 +23,9 @@
     {% elif last %}
     <p class="pb-last{{ ' bad' if last.error }}" title="{{ last.error or last.summary or '' }}">{{ last.at[5:] }} · {% if last.error %}멈춤 · {{ last.error }}{% elif last.summary %}{{ last.summary }}{% else %}{{ last.added | length }}곳 추가{% endif %}</p>
     {% else %}
-    <p class="pb-last muted">{{ pb.what }}</p>
+    <p class="pb-last muted" title="{{ pb.what }}">{{ pb.what }}</p>
     {% endif %}
+    <p class="pb-who">담당 {{ pb.owner_name }} · 리뷰 {{ pb.reviewer_name }}</p>
 </section>
 {% endfor %}
 {% set pb_names = {} %}{% for pb in playbooks %}{% set _ = pb_names.update({pb.id: pb.title}) %}{% endfor %}
@@ -49,4 +54,18 @@
 </ul>
 </details>
 {% endif %}
-{% if playbooks %}<p class="pb-foot hint">담당 {{ playbooks[0].owner_name }} · 리뷰 {{ playbooks[0].reviewer_name }} · 이름에 마우스를 올리면 하는 일이 보여요</p>{% endif %}
+{% if playbooks %}<p class="pb-foot hint">이름에 마우스를 올리면 하는 일이 보여요</p>{% endif %}
+<script>
+(() => {
+    const pills = [...document.querySelectorAll(".pb-cat")];
+    const show = (c) => {
+        pills.forEach((b) => b.classList.toggle("on", b.dataset.pbCat === c));
+        document.querySelectorAll(".pb-card[data-cat]").forEach((el) => { el.hidden = el.dataset.cat !== c; });
+        try { localStorage.setItem("hq-pb-cat", c); } catch (_) {}
+    };
+    pills.forEach((b) => b.addEventListener("click", () => show(b.dataset.pbCat)));
+    let saved = null;
+    try { saved = localStorage.getItem("hq-pb-cat"); } catch (_) {}
+    if (saved && pills.some((b) => b.dataset.pbCat === saved)) show(saved);
+})();
+</script>
