@@ -209,3 +209,107 @@ def test_failed_branch_create_stops(site, monkeypatch):
         playbook.run_companydb_add(work, 1)
     assert playbook.history()[0]["stage"] == "브랜치"
     assert _git(site, "branch", "--show-current").stdout.strip() == "main"
+
+
+
+# ---------- 2026-12-14: 공시 업데이트 · 주가 새로고침 · 색인 점검 ----------
+
+from app.work import playbook_cdb  # noqa: E402
+
+
+def _fake_ship(site, monkeypatch):
+    gh_calls = []
+
+    def gh(repo, *args, timeout=120):
+        gh_calls.append(args[:2])
+        if args[:2] == ("pr", "create"):
+            return types.SimpleNamespace(returncode=0, stdout="https://github.com/x/companydb/pull/88\n", stderr="")
+        if args[:2] == ("pr", "merge"):
+            br = args[2]
+            _git(repo, "checkout", "-q", "main")
+            _git(repo, "merge", "-q", "--squash", br)
+            _git(repo, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "squash")
+            _git(repo, "push", "-q", "origin", "main")
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    from app import tools
+    from app.work import workers
+    monkeypatch.setattr(playbook, "_gh", gh)
+    monkeypatch.setattr(tools, "need", lambda *a: None)
+    deployed = []
+    monkeypatch.setattr(workers, "deploy", lambda work: deployed.append(1) or "ok")
+    return gh_calls, deployed
+
+
+def test_updates_rebuild_only_newer_filings_and_ship(site, monkeypatch, tmp_path):
+    gh_calls, deployed = _fake_ship(site, monkeypatch)
+    monkeypatch.setattr(playbook_cdb, "_rest_path", lambda: tmp_path / "rest.json")
+    calls = []
+
+    def run(work, code, args, timeout=0):
+        if code is playbook_cdb._UPDATES_CHECK:
+            return {"ok": True, "checked": 3, "found": [
+                {"market": "KR", "ticker": "005930", "name": "Samsung", "old": "2025-03-31", "new": "2026-03-11", "year": 2025},
+                {"market": "US", "ticker": "SAME", "name": "Same", "old": "2026-02-01", "new": "2026-02-02"}]}
+        m, t, year, quote = args
+        calls.append((t, year, quote))
+        (site / "output" / "companies" / f"{t}.html").write_text(GOOD, encoding="utf-8")
+        new = "2026-03-11" if t == "005930" else "2026-02-01"   # SAME: the rebuild did not move the date
+        return {"ok": True, "path": f"{t}.html", "ticker": t, "title": t, "old_date": "2025-03-31" if t == "005930" else "2026-02-01", "new_date": new}
+
+    monkeypatch.setattr(playbook_cdb, "_run", run)
+    monkeypatch.setattr(playbook, "_ask_review", lambda text, title: {k: True for k, _ in playbook.CHECKLIST})
+    cur = sites.current()
+    monkeypatch.setattr(type(cur), "posts_rel", property(lambda self: Path("output/companies")), raising=False)
+    work = types.SimpleNamespace(say=lambda *a, **k: None, role="subin")
+    line = playbook_cdb.run_updates(work, 5)
+    assert calls[0] == ("005930", 2025, False)
+    assert "1곳 최신 공시로 갱신" in line and "PR #88" in line and deployed
+    run_row = playbook.history()[0]
+    assert run_row["playbook"] == "companydb_updates" and run_row["dropped"][0]["company"].startswith("US SAME")
+    assert (site / "output" / "companies" / "005930.html").is_file() and not (site / "output" / "companies" / "SAME.html").exists()
+    assert _git(site, "status", "--porcelain").stdout.strip() == ""
+    assert playbook_cdb._resting() == {"SAME"}            # dropped → rests 14 days, not first in line again
+
+
+def test_quotes_rotate_oldest_first(site, monkeypatch, tmp_path):
+    from app.content import cdbcontent as cdb
+    _fake_ship(site, monkeypatch)
+    monkeypatch.setattr(playbook_cdb, "_quote_state_path", lambda: tmp_path / "q.json")
+    (tmp_path / "q.json").write_text('{"AAA": "2026-12-10 09:00"}', encoding="utf-8")
+    monkeypatch.setattr(cdb, "catalog", lambda: [{"ticker": "AAA", "market": "US"}, {"ticker": "BBB", "market": "US"}])
+    seen = []
+
+    def run(work, code, args, timeout=0):
+        m, t, year, quote = args
+        seen.append((t, quote))
+        (site / "output" / "companies" / f"{t}.html").write_text(GOOD.replace("$4.7B", "$4.8B"), encoding="utf-8")
+        return {"ok": True, "path": f"{t}.html", "ticker": t, "old_price": "USD 1", "new_price": "USD 2",
+                "old_date": "2026-01-01", "new_date": "2026-01-01"}
+
+    monkeypatch.setattr(playbook_cdb, "_run", run)
+    cur = sites.current()
+    monkeypatch.setattr(type(cur), "posts_rel", property(lambda self: Path("output/companies")), raising=False)
+    work = types.SimpleNamespace(say=lambda *a, **k: None, role="subin")
+    line = playbook_cdb.run_quotes(work, 1)
+    assert seen == [("BBB", True)]                      # never refreshed comes before AAA
+    assert "1곳 주가 새로고침" in line
+    import json as _json
+    assert "BBB" in _json.loads((tmp_path / "q.json").read_text())
+
+
+def test_index_reports_and_ships_only_a_real_fix(site, monkeypatch):
+    gh_calls, deployed = _fake_ship(site, monkeypatch)
+    monkeypatch.setattr(playbook_cdb, "_run", lambda work, code, args, timeout=0: {
+        "ok": True, "n_before": 0, "n_after": 0, "before": [], "after": [], "sitemap_urls": 351,
+        "site": "https://companydb.net", "sample": [f"https://companydb.net/companies/T{i}.html" for i in range(30)]})
+    monkeypatch.setattr(playbook_cdb, "_live_check", lambda site_url, sample: [])
+    monkeypatch.setattr(playbook_cdb, "_inspect", lambda urls: {"sitemap": {"total_submitted": 351, "total_sitemap_indexed": 40},
+                                                                "company_pages_seen": 12,
+                                                                "inspection": {"Discovered - currently not indexed": len(urls)}})
+    work = types.SimpleNamespace(say=lambda *a, **k: None, role="subin")
+    line = playbook_cdb.run_index(work, 10)
+    assert not gh_calls and not deployed                # nothing to fix → no PR
+    r = playbook.history()[0]
+    assert any("색인 40" in x for x in r["report"]) and any("Discovered - currently not indexed 10" in x for x in r["report"])
+    assert "문제 0개" in line

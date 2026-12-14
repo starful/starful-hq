@@ -38,6 +38,41 @@ PLAYBOOKS: dict[str, dict[str, Any]] = {
         "what": "대기열의 회사를 공시로 페이지를 만들고, 검사·리뷰를 통과한 회사만 PR → 머지 → 배포",
         "default_n": 3,
         "max_n": 8,
+        "n_label": "회사 수",
+        "n_choices": [1, 3, 5, 8],
+    },
+    "companydb_updates": {
+        "site": "companydb",
+        "title": "공시 업데이트 반영",
+        "owner": "subin",
+        "reviewer": "seoyeon",
+        "what": "더 새 연간 보고서(EDINET·DART·SEC 10-K)가 나온 회사만 다시 만들고, 공시일이 앞으로 갔는지·검사·리뷰를 통과한 것만 배포",
+        "default_n": 5,
+        "max_n": 20,
+        "n_label": "이번에 갱신할 회사",
+        "n_choices": [3, 5, 10, 20],
+    },
+    "companydb_index": {
+        "site": "companydb",
+        "title": "색인 점검",
+        "owner": "subin",
+        "reviewer": "seoyeon",
+        "what": "사이트맵·canonical·robots·noindex 점검(고칠 수 있으면 고쳐서 배포) → 실제 사이트 확인 → Search Console에 회사 페이지가 어떻게 보이는지 표본 확인",
+        "default_n": 20,
+        "max_n": 50,
+        "n_label": "Search Console 표본",
+        "n_choices": [10, 20, 50],
+    },
+    "companydb_quotes": {
+        "site": "companydb",
+        "title": "주가·지표 새로고침",
+        "owner": "subin",
+        "reviewer": "seoyeon",
+        "what": "오래 새로고침 안 한 회사부터 저장된 공시로 다시 만들어 오늘 주가·P/E를 반영, 검사 통과한 것만 배포",
+        "default_n": 30,
+        "max_n": 100,
+        "n_label": "회사 수",
+        "n_choices": [10, 30, 60, 100],
     },
 }
 
@@ -400,9 +435,12 @@ def start(pid: str, n: int | None = None) -> tuple[bool, str]:
     why = tools.line_stopped() or jobs.site_slot()
     if why:
         return False, f"지금은 시작하지 않아요 · {why}"
-    if pid == "companydb_add":
-        ok = jobs.start(pb["owner"], f"플레이북 「{pb['title']}」 시작", run_companydb_add,
-                        n or pb["default_n"], _task=f"playbook:{pid}")
-        return (True, f"「{pb['title']}」을 시작했어요 · {office.staff_by_role(pb['owner'])['name']} 담당") if ok \
-            else (False, "담당자가 다른 일을 하는 중이거나 동시 작업 한도예요 · 잠시 뒤 다시 눌러 주세요")
-    return False, "아직 실행할 수 없는 플레이북이에요"
+    from app.work import playbook_cdb
+    runners = {"companydb_add": run_companydb_add, "companydb_updates": playbook_cdb.run_updates,
+               "companydb_index": playbook_cdb.run_index, "companydb_quotes": playbook_cdb.run_quotes}
+    fn = runners.get(pid)
+    if fn is None:
+        return False, "아직 실행할 수 없는 플레이북이에요"
+    ok = jobs.start(pb["owner"], f"플레이북 「{pb['title']}」 시작", fn, n or pb["default_n"], _task=f"playbook:{pid}")
+    return (True, f"「{pb['title']}」을 시작했어요 · {office.staff_by_role(pb['owner'])['name']} 담당") if ok \
+        else (False, "담당자가 다른 일을 하는 중이거나 동시 작업 한도예요 · 잠시 뒤 다시 눌러 주세요")

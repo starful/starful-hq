@@ -91,7 +91,7 @@
 
     <aside class="side{% if tab not in ('status', 'meet') %} team-detail{% endif %}" data-tab="{{ tab }}">
     <nav class="tabs" aria-label="팀">
-        {% set tab_url = {"status": url_for('site_status'), "plan": url_for('site_write'), "mkt": url_for('site_search'), "design": url_for('site_images'), "dev": url_for('site_ship')} %}
+        {% set tab_url = {"status": url_for('site_status'), "plan": url_for('site_write'), "mkt": url_for('site_search'), "work": url_for('site_work'), "design": url_for('site_images'), "dev": url_for('site_ship')} %}
         {% for key, icon, label, steps_of in tabs %}
         {% set n_busy = (teams[key] | select('in', busy_ids) | list | length) if key in teams else 0 %}
         <a href="{{ tab_url[key] }}" class="tab tone-{{ key }}{% if tab == key %} here{% endif %}" data-track="ui:tab:{{ key }}"{% if tab == key %} aria-current="page"{% endif %}>
@@ -179,13 +179,14 @@
     {% endif %}
 
     {% set details = {
+        "work": ("사이트 일", "플레이북 " ~ ((playbooks or []) | length) ~ "개 · 한 번 실행으로 배포까지"),
         "write": ("기획팀 상세", ("회사 찾기 · " ~ cur_site.words.verb) if not cur_site.can_research else ("키워드 고르기 · " ~ cur_site.words.picks ~ " 골라 맡기기")),
         "search": ("마케팀 상세", "분석 · 고칠 글" ~ (" · 다듬기" if cur_site.can_polish else "")),
         "polish": ("직접 고치기", "본문 직접 수정"),
         "images": ("디자인팀 상세", "한 장씩 보고 고치기 · " ~ ((live_images or site.images).count if (live_images or site.images) else site.images.count) ~ "개"),
         "ship": ("개발팀 상세", "최적화 · 공통화"),
     } %}
-    {% set step_url = {"write": url_for('site_write'), "search": url_for('site_search'), "images": url_for('site_images'), "ship": url_for('site_ship')} %}
+    {% set step_url = {"work": url_for('site_work'), "write": url_for('site_write'), "search": url_for('site_search'), "images": url_for('site_images'), "ship": url_for('site_ship')} %}
     {% if tab not in ("status", "meet") and step in details %}
     <div class="detail-list" id="detail-reopen" hidden>
         <button type="button" class="detail-btn tone-{{ tab }}" data-open-drawer data-track="ui:drawer"><b>{{ details[step][0] if step in details else "상세" }}</b><span>{{ details[step][1] if step in details else "" }}</span><i>펼치기 →</i></button>
@@ -202,7 +203,9 @@
             <button type="button" class="x" data-close-drawer aria-label="접기" title="접기">−</button>
         </header>
     <section class="task">
-    {% if step == "write" and not cur_site.can_write %}
+    {% if step == "work" %}
+        <div class="pb-list">{% include "_playbooks.html" %}</div>
+    {% elif step == "write" and not cur_site.can_write %}
         <div class="not-yet">
             <p><b>{{ cur_site.label }}는 아직 글쓰기가 연결되지 않았어요.</b></p>
             <p class="hint">리서치·새 글 쓰기는 OKPy 전용 도구로 돌아가요. {{ cur_site.label }}에 맞는 글 만들기는 다음 단계에서 연결해요.
@@ -210,7 +213,6 @@
         </div>
 
     {% elif step == "write" %}
-        {% if playbooks %}{% include "_playbooks.html" %}{% endif %}
         {% set picks = research.picks or [] %}
         {% set chips = seed_chips or {"all": [], "checked": []} %}
         {% set fresh = picks | selectattr('status', 'equalto', 'new') | list %}
