@@ -601,7 +601,8 @@ _CODE_KIND = {"companydb_code_tidy": "tidy", "companydb_code_common": "common"}
 def run_code(work, n: int = 1, pid: str = "companydb_code_tidy") -> str:
     from app.work import devwork, workers
     kind = _CODE_KIND[pid]
-    label = devwork.KINDS[kind][0]
+    title = pb.PLAYBOOKS[pid]["title"]          # 코드 최적화 · 코드 공통화
+    label = title.replace("코드 ", "")
     run = Run(work, pid, 1)
 
     def body() -> str:
@@ -613,14 +614,14 @@ def run_code(work, n: int = 1, pid: str = "companydb_code_tidy") -> str:
             run.row["report"].append(msg)
             run.leave()
             run.row["stage"] = "끝 (고칠 곳 없음)"
-            return run.finish(f"{label}: 고칠 곳이 없었어요")
+            return run.finish(f"{title}: 고칠 곳이 없었어요")
         run.row["stage"] = "리뷰"
         work.say(f"{label} 결과를 리뷰하는 중 ({len(changed)}개 파일)")
         diff = pb._git(run.repo, "diff", "HEAD").stdout
         stat = pb._git(run.repo, "diff", "HEAD", "--stat").stdout
         try:
             text = workers.review_text(diff, stat, again=(
-                f"이번 변경은 '{label}'이다. 동작이 바뀌면 안 된다: 공개 URL, 템플릿 변수, 함수의 바깥 동작, 화면에 보이는 결과가 "
+                f"이번 변경은 '{title}'이다. 동작이 바뀌면 안 된다: 공개 URL, 템플릿 변수, 함수의 바깥 동작, 화면에 보이는 결과가 "
                 "바뀌었거나 바뀔 수 있으면 그것만 '필수'로 써라. 이름·스타일 취향은 '제안'이다.\n"))
             required, _ = workers.split_review(text)
             if not text.strip():
@@ -632,11 +633,11 @@ def run_code(work, n: int = 1, pid: str = "companydb_code_tidy") -> str:
             run.row["dropped"].append({"company": f"{label} {len(changed)}개 파일", "why": " / ".join(required)[:300]})
             run.leave()
             run.row["stage"] = "끝 (리뷰에서 뺌)"
-            return run.finish(f"{label}: 리뷰가 막아서 되돌렸어요")
-        run.commit(f"{label}: {len(changed)} files (HQ playbook)")
+            return run.finish(f"{title}: 리뷰가 막아서 되돌렸어요")
+        run.commit(f"{title}: {len(changed)} files (HQ playbook)")
         run.row["done"].append({"company": f"{len(changed)}개 파일", "note": msg.split(":", 1)[-1].strip()[:120]})
-        lines = [f"HQ 플레이북 「코드 {label}」", "", msg] + [f"- {p}" for p in changed[:30]]
-        run.ship(f"코드 {label}: {len(changed)}개 파일", "\n".join(lines), deploy=True)
-        return run.finish(f"코드 {label} · {len(changed)}개 파일 · " + ("배포까지 끝" if run.row["deployed"] else run.row["stage"]))
+        lines = [f"HQ 플레이북 「{title}」", "", msg] + [f"- {p}" for p in changed[:30]]
+        run.ship(f"{title}: {len(changed)}개 파일", "\n".join(lines), deploy=True)
+        return run.finish(f"{title} · {len(changed)}개 파일 · " + ("배포까지 끝" if run.row["deployed"] else run.row["stage"]))
 
     return _guard(run, body)
