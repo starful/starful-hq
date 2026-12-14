@@ -179,7 +179,7 @@
     {% endif %}
 
     {% set details = {
-        "work": ("사이트 일", "플레이북 " ~ ((playbooks or []) | length) ~ "개 · 한 번 실행으로 배포까지"),
+        "work": ("운영", "플레이북 " ~ ((playbooks or []) | length) ~ "개 · 한 번 실행으로 배포까지"),
         "write": ("기획팀 상세", ("회사 찾기 · " ~ cur_site.words.verb) if not cur_site.can_research else ("키워드 고르기 · " ~ cur_site.words.picks ~ " 골라 맡기기")),
         "search": ("마케팀 상세", "분석 · 고칠 글" ~ (" · 다듬기" if cur_site.can_polish else "")),
         "polish": ("직접 고치기", "본문 직접 수정"),
@@ -653,13 +653,6 @@
                 </div>
                 {% if open_pr %}<p class="hint">열린 PR #{{ pr.number }} 머지 뒤에 할 수 있어요.</p>{% endif %}
                 {% if refactor_last and refactor_last.files %}<p class="when">지난번 {{ refactor_last.files | length }}개 · {{ refactor_last.files[:3] | join(', ') }}{% if refactor_last.files|length > 3 %} …{% endif %}</p>{% endif %}
-                {% if auto %}
-                <form method="post" action="{{ url_for('site_ship_auto') }}" class="ship-autodev">
-                    <input type="hidden" name="on" value="{{ '0' if auto.on else '1' }}">
-                    <button class="act ghost small" type="submit">자동 최적화 {{ '끄기' if auto.on else '켜기' }}</button>
-                    <span class="when">{% if auto.checked %}마지막 {{ auto.checked }}{% endif %}{% if auto.note %} · {{ auto.note }}{% endif %}</span>
-                </form>
-                {% endif %}
             </section>
         </div>
     {% endif %}
