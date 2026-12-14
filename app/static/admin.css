@@ -3027,9 +3027,21 @@ body.music-pop-open { overflow: hidden; }
 .pb-run-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
 .pb-run-top i { margin-left: auto; font-style: normal; color: #6b7280; font-size: 12px; }
 .pb-err { color: #a33a2f; }
-/* 「사이트 일」 탭 (2026-12-14): 플레이북 카드 목록 */
+/* 「운영」 탭 (2026-12-14): 플레이북 카드 목록 */
 .tabs .tab.tone-work.here { color: #2c5aa8; box-shadow: 0 1px 3px rgba(44, 90, 168, .18); }
 .detail-btn.tone-work { border-color: #c5d4ef; } .detail-btn.tone-work b, .detail-btn.tone-work i { color: #2c5aa8; }
 .pb-list { display: grid; gap: 12px; }
 .pb-list .pb-card { margin: 0; }
 .pb-hist summary { cursor: pointer; font-size: 13px; font-weight: 700; margin: 4px 0; }
+/* 운영 탭: 한 화면에 (2026-12-14) — 플레이북 한 장 = 이름·수·실행 한 줄 + 마지막 결과 한 줄 */
+.pb-list { gap: 8px; }
+.pb-list .pb-card { padding: 9px 12px; gap: 3px; border-radius: 12px; }
+.pb-row { display: flex; align-items: center; gap: 6px; margin: 0; }
+.pb-row .pb-title { flex: 1; min-width: 0; font-size: 14px; color: #243f73; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: help; }
+.pb-row select { font-size: 13px; padding: 2px 4px; }
+.pb-last, .pb-now { margin: 0; font-size: 12px; color: #4b5563; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pb-last.muted { color: #9aa1ad; }
+.pb-last.bad { color: #a33a2f; }
+.pb-now { color: #2c5aa8; font-weight: 600; }
+.pb-list .pb-hist summary { font-size: 12px; font-weight: 600; color: #6b7280; margin: 2px 0 0; }
+.pb-foot { margin: 2px 2px 0; font-size: 11.5px; }

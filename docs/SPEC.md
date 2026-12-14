@@ -204,7 +204,7 @@ HQ가 사람 없이도 멈추지 않고, 같은 실패에 토큰을 태우지 �
 - CompanyDB 「회사 추가」(담당 Sakura · 리뷰 Seoyeon): 대기열 회사마다 `cdbcontent.add_company` → `machine_check`(길이·매출·금액·오류 문구·영어) → `review`(영어·빈 칸·숫자 앞뒤·Takeaway) → 통과: 커밋 / 불통과: 되돌림 / 공시 없음: 제외 목록(universe_skip)·대기열에서 뺌. 기획 탭 맨 위 카드에서 실행·최근 결과
 - 실행 중에는 `jobs.site_slot`이 그 사이트를 바쁨으로 본다(task `playbook:*`)
 - (2026-12-14 · `playbook_cdb.py`) CompanyDB 플레이북 3개 더: 「공시 업데이트 반영」(EDINET·DART 사업보고서·SEC 10-K가 페이지보다 새 회사만 다시 만들기, 공시일이 앞으로 가야 통과) · 「색인 점검」(seo_audit, 고칠 수 있으면 사이트맵·목록 다시 써서 배포, 실제 사이트 확인, Search Console 읽기 전용 표본 URL Inspection · Indexing API는 끔) · 「주가·지표 새로고침」(오래 안 한 회사부터 저장된 공시로 다시 만들어 오늘 주가, `data/sites/companydb/quote_refresh.json`)
-- 플레이북이 있는 사이트는 탭이 현황 · 사이트 일 · 디자인 · 개발 (`WORK_TABS`). `/write`·`/search`는 `/work`로
+- 플레이북이 있는 사이트는 탭이 현황 · 운영 · 디자인 · 개발 (`WORK_TABS`). `/write`·`/search`는 `/work`로
 - **안전 (2026-12-12):** 리뷰가 빈 답·예외면 그 회사는 빼고 올리지 않는다(예외를 삼키고 커밋하지 말 것). `checkout -b`·`commit`이 실패하면 그 실행을 멈춘다(실패를 무시하면 커밋이 `main`에 쌓일 수 있음). 통과/제외만 커밋할 때 `git add -A`·실패 시 `output`/`data` 정리는 의도된 동작(페이지·catalog·로고·대기열이 같이 바뀌므로)
 
 ## 8. 자동 진행 (`autoship.py` · `workers.py`)

@@ -1,25 +1,28 @@
-{# 플레이북 (2026-12-11 · 12-14 여러 개): 한 번 실행이 한 가지 일을 처음부터 배포까지.
+{# 플레이북 (2026-12-11 · 12-14 여러 개 · 12-14 한 화면에): 한 번 실행이 한 가지 일을 처음부터 배포까지.
    Needs: playbooks, playbook_runs (newest first, every playbook), jobs. #}
 {% set runs_all = playbook_runs or [] %}
 {% for pb in playbooks %}
 {% set job = (jobs or {}).get(pb.owner) or {} %}
 {% set mine = job.running and job.task == 'playbook:' ~ pb.id %}
 {% set busy = job.running and (job.task or '').startswith('playbook') %}
+{% set runs = runs_all | selectattr('playbook', 'equalto', pb.id) | list %}
+{% set last = runs[0] if runs else none %}
 <section class="pb-card" id="pb-{{ pb.id }}">
-    <header class="pb-head">
-        <b>{{ pb.title }}</b>
-        <span>담당 {{ pb.owner_name }} · 리뷰 {{ pb.reviewer_name }}</span>
-    </header>
-    <p class="pb-what">{{ pb.what }}</p>
-    <form method="post" action="{{ url_for('site_playbook_run') }}" class="pb-form" data-fetch>
+    <form method="post" action="{{ url_for('site_playbook_run') }}" class="pb-row" data-fetch>
+        <b class="pb-title" title="{{ pb.what }}">{{ pb.title }}</b>
         <input type="hidden" name="pb" value="{{ pb.id }}">
-        <label>{{ pb.n_label or '수' }} <select name="n">{% for k in (pb.n_choices or [1, 3, 5, 8]) if k <= pb.max_n %}<option value="{{ k }}"{% if k == pb.default_n %} selected{% endif %}>{{ k }}</option>{% endfor %}</select></label>
-        <button class="act" type="submit"{% if busy %} disabled{% endif %}>{{ '진행 중…' if mine else ('다른 플레이북 진행 중' if busy else '실행') }}</button>
-        {% if mine %}<small class="hint">{{ job.line }}</small>{% endif %}
+        <select name="n" aria-label="{{ pb.n_label or '수' }}" title="{{ pb.n_label or '수' }}">{% for k in (pb.n_choices or [1, 3, 5, 8]) if k <= pb.max_n %}<option value="{{ k }}"{% if k == pb.default_n %} selected{% endif %}>{{ k }}</option>{% endfor %}</select>
+        <button class="act small" type="submit"{% if busy %} disabled{% endif %}>{{ '진행 중…' if mine else '실행' }}</button>
     </form>
-    {% set runs = runs_all | selectattr('playbook', 'equalto', pb.id) | list %}
+    {% if mine %}
+    <p class="pb-now">▶ {{ job.line }}</p>
+    {% elif last %}
+    <p class="pb-last{{ ' bad' if last.error }}" title="{{ last.error or last.summary or '' }}">{{ last.at[5:] }} · {% if last.error %}멈춤 · {{ last.error }}{% elif last.summary %}{{ last.summary }}{% else %}{{ last.added | length }}곳 추가{% endif %}</p>
+    {% else %}
+    <p class="pb-last muted">{{ pb.what }}</p>
+    {% endif %}
     {% if runs %}
-    <details class="pb-hist"{% if loop.first or runs[0].error %} open{% endif %}>
+    <details class="pb-hist">
     <summary>최근 실행 {{ runs | length }}</summary>
     <ul class="pb-runs">
         {% for r in runs[:5] %}
@@ -44,3 +47,4 @@
     {% endif %}
 </section>
 {% endfor %}
+{% if playbooks %}<p class="pb-foot hint">담당 {{ playbooks[0].owner_name }} · 리뷰 {{ playbooks[0].reviewer_name }} · 이름에 마우스를 올리면 하는 일이 보여요</p>{% endif %}

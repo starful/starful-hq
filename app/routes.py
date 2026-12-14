@@ -50,8 +50,8 @@ TEAM_TABS = (
     ("design", "🎨", "디자인", ("images",)),
     ("dev", "🛠️", "개발", ("ship",)),
 )
-# Sites run by playbooks (2026-12-14: CompanyDB): 기획·마케 become one 「사이트 일」 tab.
-WORK_TABS = (TEAM_TABS[0], ("work", "📋", "사이트 일", ("work",)), TEAM_TABS[3], TEAM_TABS[4])
+# Sites run by playbooks (2026-12-14: CompanyDB): 기획·마케 become one 「운영」 tab.
+WORK_TABS = (TEAM_TABS[0], ("work", "📋", "운영", ("work",)), TEAM_TABS[3], TEAM_TABS[4])
 STEP_TAB = {step: tab for tab, _, _, steps in TEAM_TABS for step in steps}
 STEP_TAB["work"] = "work"
 STEP_TAB["polish"] = "mkt"  # 직접 고치기 URL · editor only
@@ -444,7 +444,7 @@ def _render_site(step: str, **extra):
     flow = office.read_flow()
     from app.work import playbook
     pbs = playbook.for_site()
-    if pbs and step == "work":   # 「사이트 일」 탭 (2026-12-14)
+    if pbs and step == "work":   # 「운영」 탭 (2026-12-14)
         extra.setdefault("playbooks", pbs)
         extra.setdefault("playbook_runs", playbook.history(40))
     with timing.step(f"render {step}: waiting"):
@@ -1100,7 +1100,7 @@ def site_tools_check():
 
 @app.get("/site/<site>/work")
 def site_work():
-    """사이트 일: 이 사이트의 플레이북 (실행 · 최근 결과). Sites without playbooks go to 기획."""
+    """운영: 이 사이트의 플레이북 (실행 · 최근 결과). Sites without playbooks go to 기획."""
     from app.work import playbook
     if not playbook.for_site():
         return redirect(url_for("site_write"))
@@ -1110,7 +1110,7 @@ def site_work():
 @app.get("/site/<site>/write")
 def site_write():
     from app.work import playbook
-    if playbook.for_site():   # 기획 탭 대신 「사이트 일」
+    if playbook.for_site():   # 기획 탭 대신 「운영」
         return redirect(url_for("site_work"))
     if request.args.get("path"):  # old links: editing lives in 다듬기 now
         return _back("polish", path=request.args.get("path"))
@@ -1255,7 +1255,7 @@ def site_polish_run():
 @app.get("/site/<site>/search")
 def site_search():
     from app.work import playbook
-    if playbook.for_site():   # 마케 탭 대신 「사이트 일」
+    if playbook.for_site():   # 마케 탭 대신 「운영」
         return redirect(url_for("site_work"))
     marketing.import_legacy_analysis()
     analyses = marketing.list_analyses()
