@@ -152,7 +152,7 @@ out(ok=True, path=path.name, ticker=path.stem, title=after.get("company_en") or 
 '''
 
 _AUDIT = r'''
-import json, sys
+import json, sys, re
 sys.path.insert(0, "script")
 sys.path.insert(0, ".")
 MARK = "__NEXT_RESULT__"
@@ -161,19 +161,28 @@ def out(**kw):
     print(MARK + json.dumps(kw, ensure_ascii=False, default=str), flush=True)
 import build_company_page as b
 from script.seo_audit import audit
-before = audit()
+def real(problems):
+    # seo_audit only maps /, /compare.html and /companies/ to files: about/contact/privacy exist under output/
+    out = []
+    for p in problems:
+        m = re.match(r"sitemap lists \S+/([a-z]+\.html) but no file serves it", p)
+        if m and (b.OUT_DIR.parent / m.group(1)).is_file():
+            continue
+        out.append(p)
+    return out
+before = real(audit())
 after = before
 if before and fix:
     b.write_sitemap()
     b.write_index()
-    after = audit()
+    after = real(audit())
 urls = []
+no_canon = sum(1 for p in after if "no <link rel=\"canonical\">" in p)
 try:
-    import re
     urls = re.findall(r"<loc>([^<]+)</loc>", b.SITEMAP_PATH.read_text(encoding="utf-8"))
 except Exception:
     pass
-out(ok=True, before=before[:40], after=after[:40], n_before=len(before), n_after=len(after),
+out(ok=True, before=before[:40], after=after[:40], n_before=len(before), n_after=len(after), no_canonical=no_canon,
     sitemap_urls=len(urls), site=b.SITE_URL, sample=[u for u in urls if "/companies/" in u])
 '''
 
@@ -353,7 +362,15 @@ def _quote_order(catalog: list[dict[str, Any]]) -> list[dict[str, Any]]:
         seen = json.loads(_quote_state_path().read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         seen = {}
-    return sorted(catalog, key=lambda c: (str(seen.get(str(c.get("ticker"))) or ""), str(c.get("added_at") or "")))
+    def has_canonical(c: dict[str, Any]) -> bool:
+        p = Path(sites.current().repo) / sites.current().posts_rel / f"{c.get('ticker')}.html"
+        try:
+            return 'rel="canonical"' in p.read_text(encoding="utf-8", errors="ignore")[:6000]
+        except OSError:
+            return True
+    # pages built before canonical existed (2026-12-14: 262 of 348) first, then longest since refresh
+    return sorted(catalog, key=lambda c: (has_canonical(c), str(seen.get(str(c.get("ticker"))) or ""),
+                                          str(c.get("added_at") or "")))
 
 
 def _quote_mark(tickers: list[str]) -> None:
@@ -490,7 +507,9 @@ def run_index(work, n: int = 20) -> str:
             run.stop("점검", f"점검 스크립트가 돌지 않았어요 · {a.get('error') or '응답 없음'}")
         run.row["report"].append(f"사이트맵 {a.get('sitemap_urls', 0)}개 주소 · 문제 {a.get('n_before', 0)}개"
                                  + (f" → 다시 써서 {a.get('n_after', 0)}개" if a.get("n_before") else ""))
-        for p in (a.get("after") or [])[:5]:
+        if a.get("no_canonical"):
+            run.row["report"].append(f"canonical 없는 회사 페이지 {a['no_canonical']}개 · 「주가·지표 새로고침」이 이 페이지들부터 다시 만들어 채워요")
+        for p in [x for x in (a.get("after") or []) if "canonical\">" not in x][:5]:
             run.row["failed"].append({"company": "점검", "why": str(p)[:200]})
         if a.get("n_before") and not a.get("n_after"):
             run.commit("Rewrite sitemap and index (seo_audit problems fixed)")
