@@ -84,7 +84,7 @@ else:
         bad.append(f"한국어판이 한국어가 아니에요 (한글 {hangul:.0%})")
     if len(kbody.strip()) < len(body.strip()) * 0.3:
         bad.append("한국어판이 너무 짧아요")
-out(ok=True, problems=bad, title=str(meta.get("title") or slug), text=body[:7000])
+out(ok=True, problems=bad, title=str(meta.get("title") or slug), text=body)
 '''
 
 _TRANSLATE = r'''
@@ -134,6 +134,9 @@ def _put_back(repo: Path) -> None:
     pb._git(repo, "clean", "-fdq", "--", "app/content", "app/static/images")
 
 
+LIMIT = 20_000   # the whole guide (7–9k chars); a cut ending made the reviewer call every guide unfinished (12-15)
+
+
 def _ask(text: str, title: str) -> dict[str, Any]:
     from app.work import workers
     workers._okadmin_import()
@@ -144,7 +147,8 @@ def _ask(text: str, title: str) -> dict[str, Any]:
         f"너는 {sites.current().label}(일본 유학생을 위한 영어 가이드 사이트)의 리뷰어다. 아래 가이드 본문만 보고 체크리스트에 답해라.\n"
         "각 항목은 true/false. false면 problems에 '항목: 무엇이 틀렸는지'를 한 줄로. 확실하지 않으면 true.\n"
         f"체크리스트:\n{qs}\n이 사이트의 정상 표기(지적하지 말 것):\n{GUIDE_NOTES}\n"
-        f'JSON만: {{{keys}, "problems": []}}\n\n가이드: {title}\n본문:\n{text[:7000]}'
+        + ("- 본문이 너무 길어 끝부분을 잘라서 보여 준다. 마지막 문장·표가 끊긴 것은 지적하지 마라.\n" if len(text) > LIMIT else "")
+        + f'JSON만: {{{keys}, "problems": []}}\n\n가이드: {title}\n본문:\n{text[:LIMIT]}'
     )
     return claude_json(prompt, timeout_sec=180, model=MODEL_LIGHT) or {}
 

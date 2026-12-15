@@ -99,3 +99,18 @@ def test_photos_commit_each_real_photo(site, monkeypatch):  # noqa: F811
     assert (images / "guide_a.jpg").is_file() and not (images / "guide_c.jpg").exists()
     rec = playbook.history(1)[0]
     assert rec["skipped"][0]["company"] == "b" and rec["dropped"][0]["company"] == "c"
+
+
+def test_reviewer_sees_the_whole_guide(monkeypatch):
+    """12-15: the reviewer got the first 7,000 chars and called every guide unfinished."""
+    import sys
+    from app.work import workers
+    seen = []
+    fake = types.SimpleNamespace(MODEL_LIGHT="light", claude_json=lambda prompt, **k: seen.append(prompt) or {})
+    monkeypatch.setitem(sys.modules, "llm_claude", fake)
+    monkeypatch.setattr(workers, "_okadmin_import", lambda: None)
+    body = "word " * 1800 + "THE END."
+    pc._ask(body, "t")
+    assert "THE END." in seen[0] and "잘라서" not in seen[0]
+    pc._ask("x" * (pc.LIMIT + 10), "t")
+    assert "잘라서" in seen[1]
