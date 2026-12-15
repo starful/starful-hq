@@ -95,7 +95,26 @@ PLAYBOOKS: dict[str, dict[str, Any]] = {
         "n_choices": [],
     },
 }
-CATEGORY = {"companydb_add": "콘텐츠", "companydb_updates": "콘텐츠", "companydb_index": "검색·데이터",
+# JP Campus (2026-12-15): 담당 Nari · 리뷰 Seoyeon, 개발 Ren · Hyunwoo · 리뷰 Daeun
+PLAYBOOKS.update({
+    "jpcampus_guide_add": {"site": "jpcampus", "title": "가이드 추가", "owner": "nari", "reviewer": "seoyeon",
+                           "what": "검색 키워드로 새 가이드 주제를 골라 영어로 쓰고 한국어판·실제 사진까지. 검사·리뷰 통과하면 PR → 머지 → 배포",
+                           "default_n": 1, "max_n": 3, "n_label": "편 수", "n_choices": [1, 2, 3]},
+    "jpcampus_guide_polish": {"site": "jpcampus", "title": "가이드 다듬기", "owner": "nari", "reviewer": "seoyeon",
+                              "what": "검색 노출이 적거나 오래된 가이드를 읽기 쉽게 고치고 한국어판을 다시 번역. 검사·리뷰 통과하면 PR → 머지 → 배포",
+                              "default_n": 1, "max_n": 3, "n_label": "편 수", "n_choices": [1, 2, 3]},
+    "jpcampus_index": {"site": "jpcampus", "title": "색인 점검", "owner": "nari", "reviewer": "seoyeon",
+                       "what": "사이트 SEO 점검(seo_guard) · 실제 사이트 응답 · Search Console 색인 상태를 확인해 보고",
+                       "default_n": 20, "max_n": 40, "n_label": "확인할 가이드", "n_choices": [10, 20, 40]},
+    "jpcampus_code_tidy": {"site": "jpcampus", "title": "코드 최적화", "owner": "hajun", "reviewer": "daeun",
+                           "what": "안 쓰는 코드·주석을 정리하고 읽기 쉽게(동작은 그대로). 문법·사이트 테스트·리뷰 통과하면 PR → 머지 → 배포",
+                           "default_n": 1, "max_n": 1, "n_choices": []},
+    "jpcampus_code_common": {"site": "jpcampus", "title": "코드 공통화", "owner": "hyunwoo", "reviewer": "daeun",
+                             "what": "여러 곳에 반복되는 코드·템플릿 조각을 공통 함수·매크로로 묶기(동작은 그대로). 문법·사이트 테스트·리뷰 통과하면 PR → 머지 → 배포",
+                             "default_n": 1, "max_n": 1, "n_choices": []},
+})
+CATEGORY = {"jpcampus_guide_add": "콘텐츠", "jpcampus_guide_polish": "콘텐츠", "jpcampus_index": "검색·데이터", "jpcampus_code_tidy": "개발", "jpcampus_code_common": "개발",
+            "companydb_add": "콘텐츠", "companydb_updates": "콘텐츠", "companydb_index": "검색·데이터",
             "companydb_quotes": "검색·데이터", "companydb_code_tidy": "개발", "companydb_code_common": "개발"}
 
 CHECKLIST = (
@@ -457,14 +476,20 @@ def start(pid: str, n: int | None = None) -> tuple[bool, str]:
     why = tools.line_stopped() or jobs.site_slot()
     if why:
         return False, f"지금은 시작하지 않아요 · {why}"
-    from app.work import playbook_cdb
+    from app.work import playbook_campus, playbook_cdb
     runners = {"companydb_add": run_companydb_add, "companydb_updates": playbook_cdb.run_updates,
                "companydb_index": playbook_cdb.run_index, "companydb_quotes": playbook_cdb.run_quotes,
                "companydb_code_tidy": lambda work, n: playbook_cdb.run_code(work, n, "companydb_code_tidy"),
-               "companydb_code_common": lambda work, n: playbook_cdb.run_code(work, n, "companydb_code_common")}
+               "companydb_code_common": lambda work, n: playbook_cdb.run_code(work, n, "companydb_code_common"),
+               "jpcampus_guide_add": playbook_campus.run_guide_add, "jpcampus_guide_polish": playbook_campus.run_guide_polish,
+               "jpcampus_index": playbook_campus.run_index,
+               "jpcampus_code_tidy": lambda work, n: playbook_cdb.run_code(work, n, "jpcampus_code_tidy"),
+               "jpcampus_code_common": lambda work, n: playbook_cdb.run_code(work, n, "jpcampus_code_common")}
     fn = runners.get(pid)
     if fn is None:
         return False, "아직 실행할 수 없는 플레이북이에요"
     ok = jobs.start(pb["owner"], f"플레이북 「{pb['title']}」 시작", fn, n or pb["default_n"], _task=f"playbook:{pid}")
-    return (True, f"「{pb['title']}」을 시작했어요 · {office.staff_by_role(pb['owner'])['name']} 담당") if ok \
+    last = pb["title"][-1]
+    obj = "을" if "가" <= last <= "힣" and (ord(last) - 0xAC00) % 28 else "를"   # 받침 있으면 을
+    return (True, f"「{pb['title']}」{obj} 시작했어요 · {office.staff_by_role(pb['owner'])['name']} 담당") if ok \
         else (False, "담당자가 다른 일을 하는 중이거나 동시 작업 한도예요 · 잠시 뒤 다시 눌러 주세요")
