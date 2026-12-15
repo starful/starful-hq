@@ -111,14 +111,7 @@ def out(**kw):
     print(MARK + json.dumps(kw, ensure_ascii=False), flush=True)
 import seo_guard
 passed, failed = seo_guard.run_checks()
-from app.utils import load_guides
-try:
-    guides = load_guides()
-    slugs = [str(g.get("id") or g.get("slug") or "") for g in (guides or []) if isinstance(g, dict)]
-except Exception:
-    slugs = []
-out(ok=True, passed=len(passed), failed=[f.message for f in failed][:20], domain=seo_guard.DOMAIN,
-    guides=[s for s in slugs if s][:400])
+out(ok=True, passed=len(passed), failed=[f.message for f in failed][:20], domain=seo_guard.DOMAIN)
 '''
 
 
@@ -415,7 +408,10 @@ def run_index(work, n: int = 20, pid: str = "jpcampus_index") -> str:
         _put_back(run.repo)   # a report only: nothing to ship
         run.leave()
         domain = str(a.get("domain") or f"https://{sites.current().domain}").rstrip("/")
-        guides = [str(s) for s in a.get("guides") or []]
+        from app.content import jpcontent
+        dated = {slug: str(jpcontent._front(Path(snapshot.POSTS_ROOT) / f"guide_{slug}.md")[0].get("date") or "")
+                 for slug in jpcontent.existing_guides()}
+        guides = sorted(dated, key=lambda s: dated[s])   # oldest → newest
         urls = [f"{domain}/guide/{s}" for s in guides]
         run.row["stage"] = "실제 사이트 확인"
         for p in _live_check(domain, urls[-5:]):
@@ -429,7 +425,7 @@ def run_index(work, n: int = 20, pid: str = "jpcampus_index") -> str:
         if g.get("sitemap"):
             run.row["report"].append(f"사이트맵 제출 {g['sitemap'].get('total_submitted')} · 색인 {g['sitemap'].get('total_sitemap_indexed')}")
         if "company_pages_seen" in g:
-            run.row["report"].append(f"최근 28일 검색에 한 번이라도 나온 가이드 {g['company_pages_seen']}개 (전체 {len(guides)}개)")
+            run.row["report"].append(f"가이드 {len(guides)}편 · 최근 28일 검색에 나온 가이드 페이지 {g['company_pages_seen']}개 (영어·한국어)")
         if g.get("inspection"):
             run.row["report"].append("표본 " + " · ".join(f"{k} {v}" for k, v in sorted(g["inspection"].items(), key=lambda kv: -kv[1])))
         run.row["stage"] = "끝"
