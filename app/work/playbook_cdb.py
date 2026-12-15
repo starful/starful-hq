@@ -595,6 +595,24 @@ def _line(run: Run, what: str) -> str:
 # The change itself is the 개발 tab's old engine (devwork.refactor: Claude Code edits the code, never
 # articles · data · deploy files; compile + the site's own tests, put back on failure).
 
+def _full_files(repo: Path, paths: list[str], limit: int = 60_000) -> str:
+    """The changed files as they are now: the reviewer checks a removed name against the whole file instead of
+    guessing from the diff (12-15: a safe import clean-up was turned down for 'cannot see the rest of the file')."""
+    out, used = [], 0
+    for rel in paths:
+        p = repo / rel
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if used + len(text) > limit:
+            out.append(f"\n===== {rel} (너무 길어 생략) =====\n")
+            continue
+        used += len(text)
+        out.append(f"\n===== {rel} =====\n{text}")
+    return "".join(out)
+
+
 def _code_kind(pid: str) -> str:
     """<site>_code_tidy → tidy · <site>_code_common → common (the same two dev playbooks on every site)."""
     return "common" if pid.endswith("_code_common") else "tidy"
@@ -624,7 +642,9 @@ def run_code(work, n: int = 1, pid: str = "companydb_code_tidy") -> str:
         try:
             text = workers.review_text(diff, stat, again=(
                 f"이번 변경은 '{title}'이다. 동작이 바뀌면 안 된다: 공개 URL, 템플릿 변수, 함수의 바깥 동작, 화면에 보이는 결과가 "
-                "바뀌었거나 바뀔 수 있으면 그것만 '필수'로 써라. 이름·스타일 취향은 '제안'이다.\n"))
+                "바뀌었거나 바뀔 수 있으면 그것만 '필수'로 써라. 이름·스타일 취향은 '제안'이다.\n"
+                "아래에 바뀐 파일의 전체 내용(바뀐 뒤)을 붙였다. 지운 이름이 아직 쓰이는지 같은 것은 추측하지 말고 여기서 확인해라. "
+                "확인해서 문제가 없으면 '필수'로 쓰지 마라.\n" + _full_files(run.repo, changed)))
             required, _ = workers.split_review(text)
             if not text.strip():
                 required = ["리뷰어가 답하지 않았어요 (Claude 한도일 수 있어요)"]
