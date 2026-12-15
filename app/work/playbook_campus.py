@@ -5,7 +5,6 @@ up-to-date main → branch → work → machine checks → checklist review (ano
 
 - 가이드 추가: topics from search keywords → the site's own writer (English → Korean → cover photo)
 - 가이드 다듬기: one guide rewritten to read better → Korean translated again
-- 사진 채우기: guides still on a stock (Unsplash) cover → a real Google Places photo
 - 색인 점검: the site's own seo_guard.py · the live site · Search Console (report; nothing to ship)
 - 코드 최적화 · 코드 공통화: playbook_cdb.run_code (shared by every site)
 """
@@ -342,53 +341,6 @@ def run_guide_polish(work, n: int = 1, pid: str = "jpcampus_guide_polish") -> st
             run.row["done"].append({"company": title, "note": f"guide_{slug} (+{jpcontent.kit().lang_ko}판 다시 번역)"})
         run.ship(f"가이드 다듬기: {len(run.row['done'])}편", _body_lines(run, meta["title"]), deploy=bool(run.row["done"]))
         return run.finish(_line(run, "편 다듬음"))
-
-    return _guard(run, body)
-
-
-# ---------- 사진 채우기 ----------
-
-def run_photos(work, n: int = 5, pid: str = "jpcampus_photos") -> str:
-    from app.content import jpcontent
-    meta = pb.PLAYBOOKS[pid]
-    n = max(1, min(int(n or meta["default_n"]), meta["max_n"]))
-    run = Run(work, pid, n)
-
-    def body() -> str:
-        run.begin()
-        todo = jpcontent.stock_cover_slugs()
-        if not todo:
-            run.leave()
-            run.row["stage"] = "끝 (바꿀 사진 없음)"
-            return run.finish("스톡 사진을 쓰는 가이드가 없어요")
-        run.row["report"].append(f"스톡 사진 가이드 {len(todo)}개")
-        for i, slug in enumerate(todo[:n], 1):
-            run.row["stage"] = f"사진 {i}"
-            work.say(f"{i}/{min(n, len(todo))} 「{slug[:30]}」 실제 사진 찾는 중")
-            try:
-                r = jpcontent.place_cover(work, slug)
-            except Exception as exc:  # noqa: BLE001
-                _put_back(run.repo)
-                run.row["failed"].append({"company": slug, "why": str(exc)[:200]})
-                continue
-            if r.get("over"):
-                run.row["report"].append(str(r.get("error") or "오늘 Places 상한")[:160])
-                break
-            if not r.get("ok"):
-                _put_back(run.repo)
-                run.row["skipped"].append({"company": slug, "why": str(r.get("error") or r.get("why") or "맞는 사진 없음")[:160]})
-                continue
-            img = Path(snapshot.IMAGES_ROOT) / f"guide_{slug}.jpg"
-            if not img.is_file() or img.stat().st_size < 15_000:
-                _put_back(run.repo)
-                run.row["dropped"].append({"company": slug, "why": "사진 파일이 없거나 너무 작아요"})
-                continue
-            where = r.get("place") or r.get("school") or ""
-            run.commit(f"Real cover photo: guide_{slug}")
-            run.row["done"].append({"company": slug, "note": f"{r.get('source')}: {where}"[:120]})
-        run.ship(f"사진 채우기: {len(run.row['done'])}개", _body_lines(run, meta["title"]), deploy=bool(run.row["done"]))
-        left = len(jpcontent.stock_cover_slugs())
-        return run.finish(_line(run, "개 사진 바꿈") + (f" · 남은 {left}개" if left else ""))
 
     return _guard(run, body)
 

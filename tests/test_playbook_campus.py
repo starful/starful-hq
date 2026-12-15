@@ -14,9 +14,9 @@ def _work():
     return types.SimpleNamespace(say=lambda *a, **k: None, role="nari")
 
 
-def test_jpcampus_has_the_same_six_playbooks():
+def test_jpcampus_has_five_playbooks():
     ids = {k for k, v in playbook.PLAYBOOKS.items() if v["site"] == "jpcampus"}
-    assert ids == {"jpcampus_guide_add", "jpcampus_guide_polish", "jpcampus_photos", "jpcampus_index",
+    assert ids == {"jpcampus_guide_add", "jpcampus_guide_polish", "jpcampus_index",
                    "jpcampus_code_tidy", "jpcampus_code_common"}
     assert {playbook.CATEGORY[i] for i in ids} == {"콘텐츠", "검색·데이터", "개발"}
     from app.work import playbook_cdb
@@ -77,28 +77,6 @@ def test_polish_targets_low_impressions_first_then_oldest(tmp_path, monkeypatch)
     from app import sites
     monkeypatch.setattr(sites, "current_id", lambda: "jpcampus")
     assert pc.polish_targets(3) == ["guide_new.md", "guide_old.md", "guide_mid.md"]
-
-
-def test_photos_commit_each_real_photo(site, monkeypatch):  # noqa: F811
-    gh_calls, deployed = _fake_ship(site, monkeypatch)
-    images = site / "app" / "static" / "images"
-    images.mkdir(parents=True)
-    monkeypatch.setattr(snapshot, "IMAGES_ROOT", images)
-    left = ["a", "b", "c"]
-    monkeypatch.setattr(jpcontent, "stock_cover_slugs", lambda: list(left))
-
-    def cover(work, slug):
-        if slug == "b":
-            return {"ok": False, "why": "맞는 사진 없음"}
-        (images / f"guide_{slug}.jpg").write_bytes(b"x" * (20_000 if slug == "a" else 10))
-        return {"ok": True, "source": "places", "place": "Tokyo"}
-
-    monkeypatch.setattr(jpcontent, "place_cover", cover)
-    line = pc.run_photos(_work(), 5)
-    assert "1개 사진 바꿈" in line and deployed
-    assert (images / "guide_a.jpg").is_file() and not (images / "guide_c.jpg").exists()
-    rec = playbook.history(1)[0]
-    assert rec["skipped"][0]["company"] == "b" and rec["dropped"][0]["company"] == "c"
 
 
 def test_reviewer_sees_the_whole_guide(monkeypatch):

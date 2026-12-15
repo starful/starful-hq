@@ -103,9 +103,6 @@ PLAYBOOKS.update({
     "jpcampus_guide_polish": {"site": "jpcampus", "title": "가이드 다듬기", "owner": "nari", "reviewer": "seoyeon",
                               "what": "검색 노출이 적거나 오래된 가이드를 읽기 쉽게 고치고 한국어판을 다시 번역. 검사·리뷰 통과하면 PR → 머지 → 배포",
                               "default_n": 1, "max_n": 3, "n_label": "편 수", "n_choices": [1, 2, 3]},
-    "jpcampus_photos": {"site": "jpcampus", "title": "사진 채우기", "owner": "nari", "reviewer": "seoyeon",
-                        "what": "스톡(Unsplash) 사진을 쓰는 가이드에 Google Places 실제 사진을 넣기. 검사 통과하면 PR → 머지 → 배포",
-                        "default_n": 5, "max_n": 20, "n_label": "가이드 수", "n_choices": [5, 10, 20]},
     "jpcampus_index": {"site": "jpcampus", "title": "색인 점검", "owner": "nari", "reviewer": "seoyeon",
                        "what": "사이트 SEO 점검(seo_guard) · 실제 사이트 응답 · Search Console 색인 상태를 확인해 보고",
                        "default_n": 20, "max_n": 40, "n_label": "확인할 가이드", "n_choices": [10, 20, 40]},
@@ -116,8 +113,7 @@ PLAYBOOKS.update({
                              "what": "여러 곳에 반복되는 코드·템플릿 조각을 공통 함수·매크로로 묶기(동작은 그대로). 문법·사이트 테스트·리뷰 통과하면 PR → 머지 → 배포",
                              "default_n": 1, "max_n": 1, "n_choices": []},
 })
-CATEGORY = {"jpcampus_guide_add": "콘텐츠", "jpcampus_guide_polish": "콘텐츠", "jpcampus_photos": "검색·데이터",
-            "jpcampus_index": "검색·데이터", "jpcampus_code_tidy": "개발", "jpcampus_code_common": "개발",
+CATEGORY = {"jpcampus_guide_add": "콘텐츠", "jpcampus_guide_polish": "콘텐츠", "jpcampus_index": "검색·데이터", "jpcampus_code_tidy": "개발", "jpcampus_code_common": "개발",
             "companydb_add": "콘텐츠", "companydb_updates": "콘텐츠", "companydb_index": "검색·데이터",
             "companydb_quotes": "검색·데이터", "companydb_code_tidy": "개발", "companydb_code_common": "개발"}
 
@@ -486,7 +482,7 @@ def start(pid: str, n: int | None = None) -> tuple[bool, str]:
                "companydb_code_tidy": lambda work, n: playbook_cdb.run_code(work, n, "companydb_code_tidy"),
                "companydb_code_common": lambda work, n: playbook_cdb.run_code(work, n, "companydb_code_common"),
                "jpcampus_guide_add": playbook_campus.run_guide_add, "jpcampus_guide_polish": playbook_campus.run_guide_polish,
-               "jpcampus_photos": playbook_campus.run_photos, "jpcampus_index": playbook_campus.run_index,
+               "jpcampus_index": playbook_campus.run_index,
                "jpcampus_code_tidy": lambda work, n: playbook_cdb.run_code(work, n, "jpcampus_code_tidy"),
                "jpcampus_code_common": lambda work, n: playbook_cdb.run_code(work, n, "jpcampus_code_common")}
     fn = runners.get(pid)
