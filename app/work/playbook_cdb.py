@@ -485,7 +485,7 @@ def _live_check(site: str, sample: list[str]) -> list[str]:
     return bad
 
 
-def _inspect(urls: list[str]) -> dict[str, Any]:
+def _inspect(urls: list[str], pattern: str = "/companies/") -> dict[str, Any]:
     """Search Console (read-only): sitemap counts, pages with impressions, URL Inspection of a sample."""
     from app.work import workers
     workers._okadmin_import()
@@ -503,7 +503,7 @@ def _inspect(urls: list[str]) -> dict[str, Any]:
         out["error"] = str(exc)[:160]
     try:
         pages = aa.fetch_gsc_pages(site_url) or {}
-        rows = [r for r in pages.get("rows") or [] if "/companies/" in str(r.get("page"))]
+        rows = [r for r in pages.get("rows") or [] if pattern in str(r.get("page"))]
         out["company_pages_seen"] = sum(1 for r in rows if int(r.get("impressions") or 0) > 0)
     except Exception as exc:  # noqa: BLE001
         out.setdefault("error", str(exc)[:160])
@@ -595,12 +595,14 @@ def _line(run: Run, what: str) -> str:
 # The change itself is the 개발 tab's old engine (devwork.refactor: Claude Code edits the code, never
 # articles · data · deploy files; compile + the site's own tests, put back on failure).
 
-_CODE_KIND = {"companydb_code_tidy": "tidy", "companydb_code_common": "common"}
+def _code_kind(pid: str) -> str:
+    """<site>_code_tidy → tidy · <site>_code_common → common (the same two dev playbooks on every site)."""
+    return "common" if pid.endswith("_code_common") else "tidy"
 
 
 def run_code(work, n: int = 1, pid: str = "companydb_code_tidy") -> str:
     from app.work import devwork, workers
-    kind = _CODE_KIND[pid]
+    kind = _code_kind(pid)
     title = pb.PLAYBOOKS[pid]["title"]          # 코드 최적화 · 코드 공통화
     label = title.replace("코드 ", "")
     run = Run(work, pid, 1)
