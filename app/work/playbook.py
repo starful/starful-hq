@@ -493,5 +493,7 @@ def start(pid: str, n: int | None = None) -> tuple[bool, str]:
     if fn is None:
         return False, "아직 실행할 수 없는 플레이북이에요"
     ok = jobs.start(pb["owner"], f"플레이북 「{pb['title']}」 시작", fn, n or pb["default_n"], _task=f"playbook:{pid}")
-    return (True, f"「{pb['title']}」을 시작했어요 · {office.staff_by_role(pb['owner'])['name']} 담당") if ok \
+    last = pb["title"][-1]
+    obj = "을" if "가" <= last <= "힣" and (ord(last) - 0xAC00) % 28 else "를"   # 받침 있으면 을
+    return (True, f"「{pb['title']}」{obj} 시작했어요 · {office.staff_by_role(pb['owner'])['name']} 담당") if ok \
         else (False, "담당자가 다른 일을 하는 중이거나 동시 작업 한도예요 · 잠시 뒤 다시 눌러 주세요")
