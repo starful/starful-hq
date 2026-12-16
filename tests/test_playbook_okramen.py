@@ -71,3 +71,19 @@ def test_index_pages_for_okramen_are_english_shops_oldest_first(tmp_path, monkey
     noun, pattern, urls = pc._index_pages("https://okramen.net")
     assert (noun, pattern) == ("가게", "/ramen/")
     assert urls == ["https://okramen.net/ramen/a_en", "https://okramen.net/ramen/b_en"]
+
+
+def test_a_stop_before_any_work_is_recorded_and_leaves_the_folder(site, monkeypatch):  # noqa: F811
+    from app import tools
+    (site / "notes.txt").write_text("owner's work", encoding="utf-8")
+
+    def need(*a):
+        raise RuntimeError("Claude CLI: 로그인 안 됨")
+
+    monkeypatch.setattr(tools, "need", need)
+    import pytest
+    with pytest.raises(RuntimeError):
+        pp.run_shop_add(types.SimpleNamespace(say=lambda *a, **k: None, role="hina"), 1)
+    rec = playbook.history(1)[0]
+    assert "로그인" in rec["error"] and rec["playbook"] == "okramen_shop_add"
+    assert (site / "notes.txt").read_text(encoding="utf-8") == "owner's work"
