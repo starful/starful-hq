@@ -113,7 +113,23 @@ PLAYBOOKS.update({
                              "what": "여러 곳에 반복되는 코드·템플릿 조각을 공통 함수·매크로로 묶기(동작은 그대로). 문법·사이트 테스트·리뷰 통과하면 PR → 머지 → 배포",
                              "default_n": 1, "max_n": 1, "n_choices": []},
 })
-CATEGORY = {"jpcampus_guide_add": "콘텐츠", "jpcampus_guide_polish": "콘텐츠", "jpcampus_index": "검색·데이터", "jpcampus_code_tidy": "개발", "jpcampus_code_common": "개발",
+# OK Ramen (2026-12-16): 담당 Hina · 리뷰 Minjae, 개발 Ren · Hyunwoo · 리뷰 Daeun
+PLAYBOOKS.update({
+    "okramen_shop_add": {"site": "okramen", "title": "가게 추가", "owner": "hina", "reviewer": "minjae",
+                         "what": "검색 키워드로 새 라멘 가게를 골라 Google 지도에서 확인하고 영어·한국어 페이지와 실제 사진까지. 검사·리뷰 통과하면 PR → 머지 → 배포",
+                         "default_n": 1, "max_n": 3, "n_label": "가게 수", "n_choices": [1, 2, 3]},
+    "okramen_index": {"site": "okramen", "title": "색인 점검", "owner": "hina", "reviewer": "minjae",
+                      "what": "실제 사이트 응답과 Search Console 색인 상태를 확인해 보고",
+                      "default_n": 20, "max_n": 40, "n_label": "확인할 가게", "n_choices": [10, 20, 40]},
+    "okramen_code_tidy": {"site": "okramen", "title": "코드 최적화", "owner": "hajun", "reviewer": "daeun",
+                          "what": "안 쓰는 코드·주석을 정리하고 읽기 쉽게(동작은 그대로). 문법·사이트 테스트·리뷰 통과하면 PR → 머지 → 배포",
+                          "default_n": 1, "max_n": 1, "n_choices": []},
+    "okramen_code_common": {"site": "okramen", "title": "코드 공통화", "owner": "hyunwoo", "reviewer": "daeun",
+                            "what": "여러 곳에 반복되는 코드·템플릿 조각을 공통 함수·매크로로 묶기(동작은 그대로). 문법·사이트 테스트·리뷰 통과하면 PR → 머지 → 배포",
+                            "default_n": 1, "max_n": 1, "n_choices": []},
+})
+CATEGORY = {"okramen_shop_add": "콘텐츠", "okramen_index": "검색·데이터", "okramen_code_tidy": "개발", "okramen_code_common": "개발",
+            "jpcampus_guide_add": "콘텐츠", "jpcampus_guide_polish": "콘텐츠", "jpcampus_index": "검색·데이터", "jpcampus_code_tidy": "개발", "jpcampus_code_common": "개발",
             "companydb_add": "콘텐츠", "companydb_updates": "콘텐츠", "companydb_index": "검색·데이터",
             "companydb_quotes": "검색·데이터", "companydb_code_tidy": "개발", "companydb_code_common": "개발"}
 
@@ -476,7 +492,7 @@ def start(pid: str, n: int | None = None) -> tuple[bool, str]:
     why = tools.line_stopped() or jobs.site_slot()
     if why:
         return False, f"지금은 시작하지 않아요 · {why}"
-    from app.work import playbook_campus, playbook_cdb
+    from app.work import playbook_campus, playbook_cdb, playbook_poi
     runners = {"companydb_add": run_companydb_add, "companydb_updates": playbook_cdb.run_updates,
                "companydb_index": playbook_cdb.run_index, "companydb_quotes": playbook_cdb.run_quotes,
                "companydb_code_tidy": lambda work, n: playbook_cdb.run_code(work, n, "companydb_code_tidy"),
@@ -484,7 +500,11 @@ def start(pid: str, n: int | None = None) -> tuple[bool, str]:
                "jpcampus_guide_add": playbook_campus.run_guide_add, "jpcampus_guide_polish": playbook_campus.run_guide_polish,
                "jpcampus_index": playbook_campus.run_index,
                "jpcampus_code_tidy": lambda work, n: playbook_cdb.run_code(work, n, "jpcampus_code_tidy"),
-               "jpcampus_code_common": lambda work, n: playbook_cdb.run_code(work, n, "jpcampus_code_common")}
+               "jpcampus_code_common": lambda work, n: playbook_cdb.run_code(work, n, "jpcampus_code_common"),
+               "okramen_shop_add": playbook_poi.run_shop_add,
+               "okramen_index": lambda work, n: playbook_campus.run_index(work, n, "okramen_index"),
+               "okramen_code_tidy": lambda work, n: playbook_cdb.run_code(work, n, "okramen_code_tidy"),
+               "okramen_code_common": lambda work, n: playbook_cdb.run_code(work, n, "okramen_code_common")}
     fn = runners.get(pid)
     if fn is None:
         return False, "아직 실행할 수 없는 플레이북이에요"

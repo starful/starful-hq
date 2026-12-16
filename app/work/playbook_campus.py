@@ -11,6 +11,7 @@ up-to-date main → branch → work → machine checks → checklist review (ano
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -128,9 +129,9 @@ def _site_run(work, code: str, args: Any, timeout: int = 60 * 10, venv: bool = F
 
 
 def _put_back(repo: Path) -> None:
-    """Undo everything not committed, new guide and image files too (begin() refused a dirty folder)."""
+    """Undo everything not committed, new page and image files too (begin() refused a dirty folder)."""
     pb._put_back(repo)
-    pb._git(repo, "clean", "-fdq", "--", "app/content", "app/static/images")
+    pb._git(repo, "clean", "-fdq", "--", "app/content", "app/static/images", "app/static/json")
 
 
 LIMIT = 20_000   # the whole guide (7–9k chars); a cut ending made the reviewer call every guide unfinished (12-15)
@@ -198,7 +199,7 @@ def _body_lines(run: Run, title: str) -> str:
 
 # ---------- 가이드 추가 ----------
 
-def _keywords(work) -> list[dict[str, Any]]:
+def _keywords(work, seed_hint: str = "") -> list[dict[str, Any]]:
     from app.content import jpcontent
     from app.work import workers
     words = workers._search_keywords(10)
@@ -208,7 +209,7 @@ def _keywords(work) -> list[dict[str, Any]]:
         words += workers._keywords_from_snapshot(load_trends_snapshot(sites.current().oid))
     except Exception:  # noqa: BLE001 - trends are a bonus
         pass
-    seeds = [s.strip() for s in jpcontent.kit().seed_hint.split(",") if s.strip()]
+    seeds = [s.strip() for s in (seed_hint or jpcontent.kit().seed_hint).split(",") if s.strip()]
     seen = {str(k.get("word") or "").lower() for k in words}
     words += [k for k in workers._keywords_from_seeds(seeds, source="사이트 시드") if k["word"].lower() not in seen]
     return words
@@ -347,45 +348,60 @@ def run_guide_polish(work, n: int = 1, pid: str = "jpcampus_guide_polish") -> st
 
 # ---------- 색인 점검 ----------
 
+def _index_pages(domain: str) -> tuple[str, str, list[str]]:
+    """(noun, url pattern, page urls oldest → newest) of the site's main pages, for the live check and Search Console."""
+    sid = sites.current_id()
+    if sid == "okramen":
+        data = json.loads((Path(sites.current().repo) / "app" / "static" / "json" / "ramen_data.json").read_text(encoding="utf-8"))
+        rows = [r for r in data.get("ramens") or [] if r.get("lang") == "en"]
+        rows.sort(key=lambda r: str(r.get("published") or ""))
+        return "가게", "/ramen/", [domain + (r.get("link") or f"/ramen/{r['id']}") for r in rows]
+    from app.content import jpcontent
+    dated = {slug: str(jpcontent._front(Path(snapshot.POSTS_ROOT) / f"guide_{slug}.md")[0].get("date") or "")
+             for slug in jpcontent.existing_guides()}
+    return "가이드", "/guide/", [f"{domain}/guide/{s}" for s in sorted(dated, key=lambda s: dated[s])]
+
+
 def run_index(work, n: int = 20, pid: str = "jpcampus_index") -> str:
+    """seo_guard (when the site has it) · the live site · Search Console. A report: nothing to ship."""
     meta = pb.PLAYBOOKS[pid]
     n = max(5, min(int(n or meta["default_n"]), meta["max_n"]))
     run = Run(work, pid, n)
 
     def body() -> str:
         run.begin()
-        run.row["stage"] = "점검"
-        work.say("사이트 SEO 점검(seo_guard) 돌리는 중")
-        a = _site_run(work, _SEO_GUARD, [], timeout=60 * 10, venv=True)
-        failed = [str(x) for x in a.get("failed") or []]
-        run.row["report"].append(f"SEO 점검 {a.get('passed', 0)}개 통과 · 실패 {len(failed)}개")
-        for f in failed[:8]:
-            run.row["failed"].append({"company": "점검", "why": f[:200]})
-        _put_back(run.repo)   # a report only: nothing to ship
+        domain = f"https://{sites.current().domain}".rstrip("/")
+        if (Path(sites.current().repo) / "scripts" / "seo_guard.py").is_file():
+            run.row["stage"] = "점검"
+            work.say("사이트 SEO 점검(seo_guard) 돌리는 중")
+            a = _site_run(work, _SEO_GUARD, [], timeout=60 * 10, venv=True)
+            failed = [str(x) for x in a.get("failed") or []]
+            run.row["report"].append(f"SEO 점검 {a.get('passed', 0)}개 통과 · 실패 {len(failed)}개")
+            for f in failed[:8]:
+                run.row["failed"].append({"company": "점검", "why": f[:200]})
+            domain = str(a.get("domain") or domain).rstrip("/")
+        _put_back(run.repo)
         run.leave()
-        domain = str(a.get("domain") or f"https://{sites.current().domain}").rstrip("/")
-        from app.content import jpcontent
-        dated = {slug: str(jpcontent._front(Path(snapshot.POSTS_ROOT) / f"guide_{slug}.md")[0].get("date") or "")
-                 for slug in jpcontent.existing_guides()}
-        guides = sorted(dated, key=lambda s: dated[s])   # oldest → newest
-        urls = [f"{domain}/guide/{s}" for s in guides]
+        noun, pattern, urls = _index_pages(domain)
         run.row["stage"] = "실제 사이트 확인"
         for p in _live_check(domain, urls[-5:]):
             run.row["failed"].append({"company": "실제 사이트", "why": p})
+        if not run.row["report"]:
+            bad = len(run.row["failed"])
+            run.row["report"].append(f"실제 사이트 {noun} 5곳 확인 · 문제 {bad}개")
         run.row["stage"] = "Search Console"
-        work.say(f"Search Console에 가이드 {n}개가 어떻게 보이는지 묻는 중")
+        work.say(f"Search Console에 {noun} {n}곳이 어떻게 보이는지 묻는 중")
         pick = urls[-(n // 2):] + urls[: n - n // 2] if len(urls) > n else urls
-        g = _inspect(pick, pattern="/guide/")
+        g = _inspect(pick, pattern=pattern)
         if g.get("error"):
             run.row["report"].append(f"Search Console: {g['error'][:160]}")
         if g.get("sitemap"):
             run.row["report"].append(f"사이트맵 제출 {g['sitemap'].get('total_submitted')} · 색인 {g['sitemap'].get('total_sitemap_indexed')}")
         if "company_pages_seen" in g:
-            run.row["report"].append(f"가이드 {len(guides)}편 · 최근 28일 검색에 나온 가이드 페이지 {g['company_pages_seen']}개 (영어·한국어)")
+            run.row["report"].append(f"{noun} {len(urls)}곳 · 최근 28일 검색에 나온 {noun} 페이지 {g['company_pages_seen']}개 (언어별 포함)")
         if g.get("inspection"):
             run.row["report"].append("표본 " + " · ".join(f"{k} {v}" for k, v in sorted(g["inspection"].items(), key=lambda kv: -kv[1])))
         run.row["stage"] = "끝"
         return run.finish(" · ".join(run.row["report"][:3])[:300] or "점검 끝")
 
     return _guard(run, body)
-
