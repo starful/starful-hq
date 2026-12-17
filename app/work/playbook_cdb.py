@@ -210,6 +210,7 @@ class Run:
         self.row.update(stage=stage, error=msg)
         self.leave()
         pb._record(self.row)
+        self.recorded = True
         raise RuntimeError(f"{msg} (멈춘 단계: {stage})")
 
     def leave(self) -> None:
@@ -285,7 +286,15 @@ class Run:
 def _guard(run: Run, fn) -> str:
     try:
         return fn()
-    except RuntimeError:
+    except RuntimeError as exc:
+        # a stop nobody recorded (Claude logged out, a model call failed …): show it on the card too, and get off the
+        # run's branch. Before begin() made a branch there is nothing of ours to undo, so the folder is left alone.
+        if not getattr(run, "recorded", False):
+            run.row.update(stage=run.row.get("stage") or "시작 전", error=str(exc)[:200])
+            if run.branch:
+                run.leave()
+            pb._record(run.row)
+            run.recorded = True
         raise
     except Exception as exc:  # noqa: BLE001
         return run.stop(run.row.get("stage") or "?", f"예상 못 한 오류 · {str(exc)[:160]}")

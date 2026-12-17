@@ -763,7 +763,8 @@ def _finish_when_idle(item_id: str, site_id: str, whos: list[str] | None = None)
 
 def next_item() -> bool:
     """Start at most one queued item for the current site. Returns True if started."""
-    if _stopped():
+    from app.work import legacy
+    if _stopped() or not legacy.runs():   # 2026-12-16: 옛 자동 진행 off (and never on playbook sites)
         return False
     from app import tools as tools_mod
     blocked, why = tools_mod.claude_blocked()

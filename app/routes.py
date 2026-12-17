@@ -367,7 +367,12 @@ def _queue_board() -> dict:
     from app.work import watchdog
     return {"health": watchdog.status(), "max": jobs.max_concurrent(), "busy": heavy, "running": running,
             "waiting": waiting, "held": held, "paused": paused,
-            "stopped": tools.line_stopped(), "manual_stop": bool(tools.manual_stop_info())}
+            "stopped": tools.line_stopped(), "manual_stop": bool(tools.manual_stop_info()), "legacy": _legacy_on()}
+
+
+def _legacy_on() -> bool:
+    from app.work import legacy
+    return legacy.on()
 
 
 def _glance(snap: dict) -> list[dict]:
@@ -1020,6 +1025,14 @@ def site_queue_pause(site: str = ""):
     from app import tools as tools_mod
     on = request.form.get("on") == "1"
     msg = tools_mod.set_manual_stop(on)
+    return jsonify({"ok": True, "msg": msg}) if _fetch() else redirect(request.referrer or url_for("home"))
+
+
+@app.post("/hq/legacy")
+def hq_legacy():
+    """옛 자동 진행 (팀 줄: 자동 PR → 리뷰 → 고치기 → 머지 → 배포) 켜기 / 끄기. 플레이북 사이트는 늘 꺼져 있다."""
+    from app.work import legacy
+    msg = legacy.set_on(request.form.get("on") == "1")
     return jsonify({"ok": True, "msg": msg}) if _fetch() else redirect(request.referrer or url_for("home"))
 
 

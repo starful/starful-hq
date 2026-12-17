@@ -179,6 +179,9 @@ def ship_step(site_id: str) -> str | None:
 def next_step() -> str | None:
     """Autoship retries every loop by itself, so its refused starts are not parked in the run queue."""
     from app.office import jobs
+    from app.work import legacy
+    if not legacy.runs():   # 2026-12-16: 옛 자동 진행 off (and never on playbook sites)
+        return None
     with jobs.no_queue():
         return _next_step()
 
