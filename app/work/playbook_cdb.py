@@ -267,12 +267,9 @@ class Run:
         m = re.search(r"/pull/(\d+)", url)
         self.row["pr"] = {"number": int(m.group(1)) if m else None, "url": url}
         self.row["stage"] = "머지"
-        merged = pb._gh(self.repo, "pr", "merge", self.branch, "--squash", "--delete-branch", timeout=300)
-        if merged.returncode != 0 and "already merged" not in (merged.stderr or "").lower():
-            self.stop("머지", f"머지하지 못했어요 · {(merged.stderr or '').strip()[:160]}")
-        pb._git(self.repo, "checkout", "-q", "main")
-        pb._git(self.repo, "pull", "-q", "--ff-only", "origin", "main")
-        pb._git(self.repo, "branch", "-q", "-D", self.branch)
+        err = pb.merge_pr(self.repo, self.branch)
+        if err:
+            self.stop("머지", f"머지하지 못했어요 · {err}")
         if deploy:
             self.row["stage"] = "배포"
             workers.deploy(self.work)
