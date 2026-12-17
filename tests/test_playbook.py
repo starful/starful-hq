@@ -344,3 +344,64 @@ def test_code_playbook_same_flow_and_review_can_stop_it(site, monkeypatch):
     assert "리뷰가 막아서" in line and not gh_calls and not deployed
     assert "return 1" in (site / "app.py").read_text()
     assert _git(site, "status", "--porcelain").stdout.strip() == ""
+
+
+def _merge_setup(site, tmp_path):
+    """A run branch with one commit, pushed; then a tracked file changed after the commit (a rebuilt .pyc)."""
+    _git(site, "checkout", "-q", "-b", "pb/x")
+    (site / "page.md").write_text("new shop", encoding="utf-8")
+    (site / "cache.pyc").write_text("v1", encoding="utf-8")
+    _git(site, "add", "-A")
+    _git(site, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "add")
+    _git(site, "push", "-q", "-u", "origin", "pb/x")
+    (site / "cache.pyc").write_text("v2", encoding="utf-8")
+    remote = tmp_path / "remote.git"
+    clone = tmp_path / "gh_side"
+    _git(tmp_path, "clone", "-q", str(remote), str(clone))
+
+    def github_merge():   # GitHub's side of a squash merge, away from the local folder
+        _git(clone, "fetch", "-q", "origin")
+        _git(clone, "merge", "-q", "--squash", "origin/pb/x")
+        _git(clone, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-qm", "squash")
+        _git(clone, "push", "-q", "origin", "main")
+    return github_merge
+
+
+def test_merge_goes_on_when_github_merged_but_local_checkout_failed(site, tmp_path, monkeypatch):
+    github_merge = _merge_setup(site, tmp_path)
+    calls = []
+
+    def gh(repo, *args, timeout=120):
+        calls.append(args)
+        if args[:2] == ("pr", "merge"):
+            github_merge()
+            return types.SimpleNamespace(returncode=1, stdout="", stderr=(
+                "failed to run git: error: Your local changes to the following files would be overwritten by checkout:\n"
+                "\tcache.pyc"))
+        if args[:2] == ("pr", "view"):
+            return types.SimpleNamespace(returncode=0, stdout="MERGED\n", stderr="")
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(playbook, "_gh", gh)
+    assert playbook.merge_pr(site, "pb/x") == ""
+    assert "--delete-branch" not in calls[0]
+    assert _git(site, "branch", "--show-current").stdout.strip() == "main"
+    assert (site / "page.md").read_text(encoding="utf-8") == "new shop"      # merged work is on local main
+    assert _git(site, "status", "--porcelain").stdout.strip() == ""
+    assert "pb/x" not in _git(site, "branch", "--list").stdout
+    assert "pb/x" not in _git(site, "ls-remote", "--heads", "origin").stdout
+
+
+def test_merge_reports_a_real_failure(site, tmp_path, monkeypatch):
+    _merge_setup(site, tmp_path)
+
+    def gh(repo, *args, timeout=120):
+        if args[:2] == ("pr", "merge"):
+            return types.SimpleNamespace(returncode=1, stdout="", stderr="Pull request is not mergeable: conflicts")
+        if args[:2] == ("pr", "view"):
+            return types.SimpleNamespace(returncode=0, stdout="OPEN\n", stderr="")
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(playbook, "_gh", gh)
+    assert "not mergeable" in playbook.merge_pr(site, "pb/x")
+    assert _git(site, "branch", "--show-current").stdout.strip() == "pb/x"   # nothing touched: the run's stop() reports it

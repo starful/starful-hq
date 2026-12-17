@@ -158,6 +158,27 @@ def _put_back(repo: Path) -> None:
     _git(repo, "clean", "-fdq", "--", "output", "data")
 
 
+def merge_pr(repo: Path, branch: str) -> str:
+    """Squash-merge the run's PR on GitHub, then bring the folder back to an up-to-date main.
+
+    Returns "" when the PR is merged, else the reason. No --delete-branch: with it gh also
+    checks out main locally, and a file the run left changed after its commit (a rebuilt
+    .pyc, a regenerated json) made that fail *after* GitHub had merged, so the run stopped
+    at 「머지」 and never deployed (OK Ramen #91, 2026-12-17).
+    """
+    merged = _gh(repo, "pr", "merge", branch, "--squash", timeout=300)
+    if merged.returncode != 0 and "already merged" not in (merged.stderr or "").lower():
+        state = _gh(repo, "pr", "view", branch, "--json", "state", "-q", ".state")
+        if (state.stdout or "").strip() != "MERGED":
+            return (merged.stderr or merged.stdout or "").strip()[:160]
+    _put_back(repo)   # only leftovers here: everything that passed is in the merged PR
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "pull", "-q", "--ff-only", "origin", "main")
+    _git(repo, "branch", "-q", "-D", branch)
+    _git(repo, "push", "-q", "origin", "--delete", branch, timeout=120)
+    return ""
+
+
 def _history_path() -> Path:
     return Path(sites.data_path("playbooks.json"))
 
@@ -416,12 +437,9 @@ def run_companydb_add(work, n: int = 3) -> str:
         m = re.search(r"/pull/(\d+)", url)
         row["pr"] = {"number": int(m.group(1)) if m else None, "url": url}
         row["stage"] = "머지"
-        merged = _gh(repo, "pr", "merge", branch, "--squash", "--delete-branch", timeout=300)
-        if merged.returncode != 0 and "already merged" not in (merged.stderr or "").lower():
-            return stop("머지", f"머지하지 못했어요 · {(merged.stderr or '').strip()[:160]}")
-        _git(repo, "checkout", "-q", "main")
-        _git(repo, "pull", "-q", "--ff-only", "origin", "main")
-        _git(repo, "branch", "-q", "-D", branch)
+        err = merge_pr(repo, branch)
+        if err:
+            return stop("머지", f"머지하지 못했어요 · {err}")
         if row["added"]:
             row["stage"] = "배포"
             workers.deploy(work)
