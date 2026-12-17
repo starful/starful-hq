@@ -40,6 +40,7 @@ class Kit:
     real_data_check: bool = True    # content_quality.has_real_shop_data exists
     seed_hint: str = ""             # write UI: seed_extra placeholder
     topics_hint: str = ""           # write UI: topics textarea placeholder
+    english_features: bool = False  # Features reach the English writer verbatim: keep them English (okramen)
 
 
 KITS = {
@@ -47,9 +48,9 @@ KITS = {
                    ("Name", "Lat", "Lng", "Address", "Thumbnail", "Features"),
                    ("ramen_restaurant", "japanese_restaurant", "restaurant", "meal_takeaway", "food"), "ramen", "is_non_ramen_slug",
                    "OK Ramen (okramen.net): ramen shops in Japan for travelers, English + Korean pages",
-                   "flavor (돈코츠/tonkotsu, 쇼유/shoyu, 시오/shio, 미소/miso, 츠케멘/tsukemen, 치킨/chicken) + vibe (현지인맛집, 심야, 혼밥, 프리미엄)",
+                   "English words only: flavor (tonkotsu, shoyu, shio, miso, tsukemen, chicken) + vibe (local gem, late night, solo, premium)",
                    seed_hint="ramen tokyo, 二郎系, tsukemen",
-                   topics_hint="이치란 신주쿠 (가게)\n도쿄 심야 라멘 가이드 (가이드)"),
+                   topics_hint="이치란 신주쿠 (가게)\n도쿄 심야 라멘 가이드 (가이드)", english_features=True),
     "okcaddie": Kit("golf course", "골프장", "course", "course_generator", "process_courses",
                     ("Name", "Lat", "Lng", "Address", "Features", "Booking"),
                     ("golf_course", "sports_club", "sports_complex", "resort_hotel"), "golf course", "is_non_golf_course_slug",
@@ -82,6 +83,29 @@ KITS = {
                  topics_hint="하쿠바 핫포네 스키장\n오키나와 첫 다이빙 준비 (가이드)"),
 }
 LANG_SUFFIXES = ("_en", "_ko", "_ja")
+
+# Korean feature tags research has used for okramen → the English words its generator also recognizes.
+FEATURES_EN = {
+    "돈코츠": "tonkotsu", "쇼유": "shoyu", "시오": "shio", "유즈시오": "yuzu shio", "미소": "miso",
+    "츠케멘": "tsukemen", "치킨": "chicken", "현지인맛집": "local gem", "현지인맛식": "local gem",
+    "심야": "late night", "야식": "late night", "혼밥": "solo", "혼밥성지": "solo", "프리미엄": "premium",
+    "관광명소": "tourist favorite", "지로계": "jiro-style", "이에케이": "iekei", "탄탄멘": "tantanmen",
+    "마제소바": "mazesoba", "아부라소바": "abura soba", "새우": "shrimp", "니보시": "niboshi",
+}
+_HANGUL = re.compile(r"[\uac00-\ud7a3\u3131-\u318e]")
+
+
+def english_features(text: str) -> str:
+    """Comma tags with no Korean left: known tags translated, "한글/english" keeps the English, the rest dropped."""
+    out: list[str] = []
+    for tag in (text or "").split(","):
+        tag = tag.strip()
+        if _HANGUL.search(tag):
+            tag = FEATURES_EN.get(tag.replace(" ", "")) or next(
+                (p.strip() for p in tag.split("/") if p.strip() and not _HANGUL.search(p)), "")
+        if tag and tag.lower() not in (x.lower() for x in out):
+            out.append(tag)
+    return ", ".join(out)
 GUIDES_DIR = "guides"
 
 
@@ -312,6 +336,8 @@ def write_shop(work, row: dict[str, Any]) -> dict[str, Any]:
     from app.work import workers
     costs.take("places", 2)   # 💰 text search + photo
     k = kit()
+    if k.english_features:
+        row = {**row, "features": english_features(str(row.get("features") or ""))}
     work.say(f"「{row.get('name')}」 Google 지도에서 찾는 중 → {langs_text()} 페이지 쓰기 (10분쯤)")
     spec = {"place_types": list(k.place_types), "search_word": k.search_word, "check": k.check, "noun_ko": k.noun_ko,
             "langs": list(k.langs), "name_rules": [list(r) for r in k.name_rules], "csv_header": list(k.csv_header),
